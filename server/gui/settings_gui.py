@@ -28,7 +28,6 @@ from PyQt6.QtWidgets import (
 
 from server.config import CONFIG_SCHEMA
 
-
 def _parse_bool(value):
     """
     Safely convert schema values into a boolean.
@@ -240,6 +239,10 @@ class SettingsEditorDialog(QDialog):
         if self.settings_nav_tree.topLevelItemCount() > 0:
             self.settings_nav_tree.setCurrentItem(self.settings_nav_tree.topLevelItem(0))
 
+    # ------------------------------------------------------------------
+    # GENERIC SETTINGS PAGE (NO TABLES)
+    # ------------------------------------------------------------------
+
     def create_settings_page(self, page_name, page_contents):
         """
         Create a scrollable form tab for standard key/value schema options.
@@ -401,6 +404,10 @@ class SettingsEditorDialog(QDialog):
                 if veh_type == section_name and "options" in veh_contents:
                     return veh_contents["options"].get(option_name, {})
         return {}
+
+    # ------------------------------------------------------------------
+    # DYNAMIC TABLE SETTINGS PAGES
+    # ------------------------------------------------------------------
 
     @staticmethod
     def _hide_vertical_header(table_widget):
@@ -666,7 +673,7 @@ class SettingsEditorDialog(QDialog):
             map_table.setItem(row_idx, 1, QTableWidgetItem(val_str))
 
     # ------------------------------------------------------------------
-    # Config Sync & Dialog Actions
+    # ACTION BUTTON AND DIALOG FUNCTIONS
     # ------------------------------------------------------------------
 
     def _populate_config_from_ui(self):
