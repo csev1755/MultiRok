@@ -105,6 +105,10 @@ function loadSettings()
         videoToggle = settings.videoToggle;
         videoToggleInputs.forEach(input => { input.checked = input.value === (videoToggle ? 'on' : 'off'); });
     }
+    if (Number.isInteger(settings.streamIndex) && settings.streamIndex >= 0 && settings.streamIndex < STREAMS.length)
+    {
+        streamIndex = settings.streamIndex;
+    }
 }
 
 function openSettings()
@@ -265,6 +269,13 @@ function cycleStream(direction)
     streamIndex = (streamIndex + direction + STREAMS.length) % STREAMS.length;
     streamLabel.textContent = STREAMS[streamIndex].name;
     updateStream(STREAMS[streamIndex].url);
+
+    const saved = localStorage.getItem('playerSettings');
+    const settings = saved ? JSON.parse(saved) : {};
+    localStorage.setItem('playerSettings', JSON.stringify({
+        ...settings,
+        streamIndex,
+    }));
 }
 
 /**
@@ -639,7 +650,7 @@ function init()
     };
 
     if (STREAMS.length)
-        updateStream(STREAMS[0].url);
+        updateStream(STREAMS[streamIndex].url);
 
     socket.onopen = () => {
         emitInputEvent('UPDATE', true);
