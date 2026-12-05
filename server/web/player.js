@@ -12,6 +12,7 @@ const settingsWindow = document.getElementById('settings-window');
 
 const playerNameInput = document.getElementById('player_name');
 const inputDeviceSelect = document.getElementById('input_device');
+const videoProtocolSelect = document.getElementById('video_protocol');
 const videoToggleInputs = document.querySelectorAll('input[name="video_toggle"]');
 
 const inputElement = document.getElementById('input');
@@ -69,6 +70,7 @@ function saveSettings()
         ...settings,
         playerName : playerNameInput.value,
         inputDevice : inputDeviceSelect.value,
+        videoProtocol : videoProtocolSelect.value,
         mappings,
     }));
     // Send these settings to the server
@@ -88,6 +90,10 @@ function loadSettings()
     if (settings.inputDevice)
     {
         inputDeviceSelect.value = settings.inputDevice;
+    }
+    if (settings.videoProtocol)
+    {
+        videoProtocolSelect.value = settings.videoProtocol;
     }
     if (settings.mappings)
     {
@@ -230,7 +236,11 @@ function updateStream(url)
 {
     const iframe = document.getElementById('stream-iframe');
     if (iframe && videoToggle)
-        iframe.src = url;
+    {
+        const streamUrl = new URL(url);
+        streamUrl.searchParams.set('mode', videoProtocolSelect.value);
+        iframe.src = streamUrl.toString();
+    }
 }
 
 // Toggle video stream
@@ -242,7 +252,7 @@ function toggleVideo()
 
     if (videoToggle && STREAMS.length)
     {
-        iframe.src = STREAMS[streamIndex].url;
+        updateStream(STREAMS[streamIndex].url);
         if (streamLabel)
             streamLabel.textContent = STREAMS[streamIndex].name;
     }
@@ -564,6 +574,17 @@ function initUI()
         saveSettings();
         loadSettings();
         clearButtonFeedback();
+    });
+
+    videoProtocolSelect.addEventListener('change', () => {
+        const saved = localStorage.getItem('playerSettings');
+        const settings = saved ? JSON.parse(saved) : {};
+        localStorage.setItem('playerSettings', JSON.stringify({
+            ...settings,
+            videoProtocol : videoProtocolSelect.value,
+        }));
+        if (STREAMS.length)
+            updateStream(STREAMS[streamIndex].url);
     });
 
     videoToggleInputs.forEach(input => {
