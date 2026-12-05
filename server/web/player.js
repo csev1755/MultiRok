@@ -12,8 +12,7 @@ const settingsWindow = document.getElementById('settings-window');
 
 const playerNameInput = document.getElementById('player_name');
 const inputDeviceSelect = document.getElementById('input_device');
-const videoProtocolSelect = document.getElementById('video_protocol');
-const videoToggleInputs = document.querySelectorAll('input[name="video_toggle"]');
+const videoModeSelect = document.getElementById('video_mode');
 
 const inputElement = document.getElementById('input');
 const inputTemplate = document.getElementById('input-template');
@@ -23,7 +22,6 @@ const saveSettingsButton = document.getElementById('save-settings');
 const cancelSettingsButton = document.getElementById('cancel-settings');
 const defaultSettingsButton = document.getElementById('default-settings');
 
-let videoToggle = true;
 let currentPlayerId = null;
 
 /**
@@ -70,7 +68,7 @@ function saveSettings()
         ...settings,
         playerName : playerNameInput.value,
         inputDevice : inputDeviceSelect.value,
-        videoProtocol : videoProtocolSelect.value,
+        videoMode : videoModeSelect.value,
         mappings,
     }));
     // Send these settings to the server
@@ -91,9 +89,9 @@ function loadSettings()
     {
         inputDeviceSelect.value = settings.inputDevice;
     }
-    if (settings.videoProtocol)
+    if (settings.videoMode)
     {
-        videoProtocolSelect.value = settings.videoProtocol;
+        videoModeSelect.value = settings.videoMode;
     }
     if (settings.mappings)
     {
@@ -105,11 +103,6 @@ function loadSettings()
                 getButtonMap(control.button);
             }
         });
-    }
-    if (settings.videoToggle !== undefined)
-    {
-        videoToggle = settings.videoToggle;
-        videoToggleInputs.forEach(input => { input.checked = input.value === (videoToggle ? 'on' : 'off'); });
     }
 }
 
@@ -235,10 +228,10 @@ let streamIndex = 0;
 function updateStream(url)
 {
     const iframe = document.getElementById('stream-iframe');
-    if (iframe && videoToggle)
+    if (iframe && videoModeSelect.value !== 'disabled')
     {
         const streamUrl = new URL(url);
-        streamUrl.searchParams.set('mode', videoProtocolSelect.value);
+        streamUrl.searchParams.set('mode', videoModeSelect.value);
         iframe.src = streamUrl.toString();
     }
 }
@@ -250,7 +243,7 @@ function toggleVideo()
     if (!iframe)
         return;
 
-    if (videoToggle && STREAMS.length)
+    if (videoModeSelect.value !== 'disabled' && STREAMS.length)
     {
         updateStream(STREAMS[streamIndex].url);
         if (streamLabel)
@@ -270,7 +263,7 @@ function toggleVideo()
  */
 function cycleStream(direction)
 {
-    if (!STREAMS.length || !videoToggle)
+    if (!STREAMS.length || videoModeSelect.value === 'disabled')
         return;
     streamIndex = (streamIndex + direction + STREAMS.length) % STREAMS.length;
     streamLabel.textContent = STREAMS[streamIndex].name;
@@ -576,29 +569,14 @@ function initUI()
         clearButtonFeedback();
     });
 
-    videoProtocolSelect.addEventListener('change', () => {
+    videoModeSelect.addEventListener('change', () => {
         const saved = localStorage.getItem('playerSettings');
         const settings = saved ? JSON.parse(saved) : {};
         localStorage.setItem('playerSettings', JSON.stringify({
             ...settings,
-            videoProtocol : videoProtocolSelect.value,
+            videoMode : videoModeSelect.value,
         }));
-        if (STREAMS.length)
-            updateStream(STREAMS[streamIndex].url);
-    });
-
-    videoToggleInputs.forEach(input => {
-        input.addEventListener('change', () => {
-            const value = input.value === 'on';
-            videoToggle = value;
-            const saved = localStorage.getItem('playerSettings');
-            const settings = saved ? JSON.parse(saved) : {};
-            localStorage.setItem('playerSettings', JSON.stringify({
-                ...settings,
-                videoToggle : value,
-            }));
-            toggleVideo();
-        });
+        toggleVideo();
     });
 
     initDrag();
