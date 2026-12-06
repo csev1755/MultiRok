@@ -55,49 +55,6 @@ CONFIG_SCHEMA = {
             },
         },
     },
-    "vehicle_types": {
-        "label": "Vehicles",
-        "type": "vehicle_dynamic_map",
-        "description": "Configuration of all vehicle numbers, names, and types.  Vehicle numbers must start with 1 and count upwards consecutively.",
-        "vehicle_types": {
-            "smart_port_serial": {
-                "label": "Smart Port Serial",
-                "max_key": 15,
-                "vehicle_options": {
-                    "serial_port": {
-                        "type": "str",
-                        "default": "auto",
-                        "label": "Serial Port",
-                        "description": "COM port, device path, or 'auto' for automatic port detection.",
-                    },
-                    "enable_wifi": {
-                        "type": "bool",
-                        "default": False,
-                        "label": "Enable WiFi",
-                        "description": "WiFi/webserver remain on when selected (for applicable device types).",
-                    },
-                },
-            },
-            "test_device": {
-                "label": "Test Device",
-                "max_key": None,
-                "vehicle_options": {
-                    "test_option": {
-                        "type": "bool",
-                        "default": False,
-                        "label": "Test Option",
-                        "description": "Does absolutely nothing.",
-                    },
-                },
-            },
-        },
-    },
-    "video_streams": {
-        "label": "Video Streams",
-        "type": "dynamic_map",
-        "key_range": (1, 20),
-        "description": "Available go2rtc stream names and URLs.",
-    },
     "logging": {
         "label": "Logging",
         "type": "settings_page",
@@ -128,6 +85,49 @@ CONFIG_SCHEMA = {
                 "default": False,
                 "label": "Enable Log File",
                 "description": "The server will save all logs to a file when selected.",
+            },
+        },
+    },
+    "video_streams": {
+        "label": "Video Streams",
+        "type": "dynamic_map",
+        "key_range": (1, 20),
+        "description": "Available go2rtc stream names and URLs.",
+    },
+    "vehicle_types": {
+        "label": "Vehicles",
+        "type": "vehicle_dynamic_map",
+        "description": "Configuration of all vehicle numbers, names, and types.  Vehicle numbers must start with 1 and count upwards consecutively.",
+        "vehicle_types": {
+            "smart_port_serial": {
+                "label": "Smart Port Serial",
+                "max_key": 15,
+                "options": {
+                    "serial_port": {
+                        "type": "str",
+                        "default": "auto",
+                        "label": "Serial Port",
+                        "description": "COM port, device path, or 'auto' for automatic port detection.",
+                    },
+                    "enable_wifi": {
+                        "type": "bool",
+                        "default": False,
+                        "label": "Enable WiFi",
+                        "description": "WiFi/webserver remain on when selected (for applicable device types).",
+                    },
+                },
+            },
+            "test_device": {
+                "label": "Test Device",
+                "max_key": None,
+                "options": {
+                    "test_option": {
+                        "type": "bool",
+                        "default": False,
+                        "label": "Test Option",
+                        "description": "Does absolutely nothing.",
+                    },
+                },
             },
         },
     },

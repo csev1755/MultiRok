@@ -236,7 +236,7 @@ class SettingsEditorDialog(QDialog):
 
                 vehicle_types = section_schema.get("vehicle_types", {})  # Fallback to {}
                 for vehicle_type_key, vehicle_type_schema in vehicle_types.items():
-                    if vehicle_type_schema.get("vehicle_options"):
+                    if vehicle_type_schema.get("options"):
                         vehicle_type_label = vehicle_type_schema.get("label", vehicle_type_key)  # Fallback to key
                         vehicle_settings_page = self.create_settings_page(vehicle_type_key, vehicle_type_schema)
                         add_page_to_ui(
@@ -259,7 +259,7 @@ class SettingsEditorDialog(QDialog):
             self.settings_nav_tree.setCurrentItem(self.settings_nav_tree.topLevelItem(0))
 
     # ------------------------------------------------------------------
-    # GENERIC SETTINGS PAGE (NO TABLES)
+    # GENERIC SETTINGS PAGE
     # ------------------------------------------------------------------
 
     def create_settings_page(self, page_name, page_schema):
@@ -584,7 +584,7 @@ class SettingsEditorDialog(QDialog):
         table_state["refresh_rows"] = refresh_rows
 
         self._table_schemas[section_name] = section_schema
-        self.widgets_map[section_name] = ("unified_vehicles", vehicle_table)
+        self.widgets_map[section_name] = ("vehicle_dynamic_map", vehicle_table)
         return page_scroll_area
 
     def _populate_vehicle_dynamic_map_table(self, vehicle_table, section_schema):
@@ -769,7 +769,7 @@ class SettingsEditorDialog(QDialog):
         Write current values from all mapped UI widgets and tables into `self.config`.
         """
         for widget_key, (config_section_type, target_widget) in self.widgets_map.items():
-            if config_section_type == "unified_vehicles" and isinstance(target_widget, QTableWidget):
+            if config_section_type == "vehicle_dynamic_map" and isinstance(target_widget, QTableWidget):
                 section_schema = self._table_schemas.get(widget_key, {})  # Fallback to {}
                 vehicle_types = section_schema.get("vehicle_types", {})  # Fallback to {}
                 label_to_type_key = {type_schema.get("label", type_key): type_key for type_key, type_schema in vehicle_types.items()}
@@ -822,7 +822,7 @@ class SettingsEditorDialog(QDialog):
         Reload all UI widgets and tables from `self.config` (falling back to schema defaults).
         """
         for widget_key, (config_section_type, target_widget) in self.widgets_map.items():
-            if config_section_type == "unified_vehicles" and isinstance(target_widget, QTableWidget):
+            if config_section_type == "vehicle_dynamic_map" and isinstance(target_widget, QTableWidget):
                 self._populate_vehicle_dynamic_map_table(target_widget, self._table_schemas.get(widget_key, {}))
                 self._hide_vertical_header(target_widget)
             elif config_section_type == "dynamic_map" and isinstance(target_widget, QTableWidget):
@@ -839,7 +839,7 @@ class SettingsEditorDialog(QDialog):
         Reset all UI widgets and tables to their schema default values without writing to disk.
         """
         for widget_key, (config_section_type, target_widget) in self.widgets_map.items():
-            if config_section_type == "unified_vehicles" and isinstance(target_widget, QTableWidget):
+            if config_section_type == "vehicle_dynamic_map" and isinstance(target_widget, QTableWidget):
                 vehicle_types = self._table_schemas.get(widget_key, {}).get("vehicle_types", {})  # Fallback to {}
                 type_key_to_label = {type_key: type_schema.get("label", type_key) for type_key, type_schema in vehicle_types.items()}
                 default_type_label = type_key_to_label.get(next(iter(vehicle_types.keys())), "") if vehicle_types else ""
@@ -895,7 +895,7 @@ class SettingsEditorDialog(QDialog):
 
     def on_save(self):
         """
-        Save settings to `self.config_file`, prompt for an application restart, and close the dialog.
+        Save settings to `self.config_file`, prompt for a server restart, and close the dialog.
         """
         if not self._save_config_to_path(self.config_file):
             return
@@ -903,7 +903,7 @@ class SettingsEditorDialog(QDialog):
         restart_reply = QMessageBox.question(
             self,
             "Settings Saved",
-            "Settings have been successfully saved.\n\nWould you like to restart the application now for changes to take effect?",
+            "Settings have been successfully saved.\n\nWould you like to restart now for changes to take effect?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
