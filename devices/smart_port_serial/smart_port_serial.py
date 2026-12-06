@@ -170,7 +170,7 @@ class SmartPortSerial(Vehicle):
                         self.logger.debug(f"SmartPortSerial - Invalid Response: {raw}")
                         self.logger.warning("SmartPortSerial - Smart Port Communication Error")
 
-            except serial.SerialException as e:
+            except (serial.SerialException, OSError) as e:
                 self.logger.debug(e)
                 self.logger.error(f"Cannot connect to Smart Port serial device at '{self.config['serial_port']}'")
                 SmartPortSerial.serial = None
