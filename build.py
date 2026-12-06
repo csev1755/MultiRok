@@ -13,28 +13,48 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 
-GO2RTC_VERSION = "806362f"
 VERSION_MARKER = b'version_string = "MultiRok (dev)"'
 
-SPHINXBUILD = "uv run sphinx-build"
-SOURCEDIR = "docs/source"
-BUILDDIR = "docs/build"
+SPHINX_RUN = "uv run sphinx-build"
 SPHINX_TARGET = "html"
+SPHINX_BUILD_DIR = "docs/build"
+SPHINX_SOURCE_DIR = "docs/source"
+
+GO2RTC_REPO = "https://github.com/AlexxIT/go2rtc"
+GO2RTC_VERSION = "v1.10.0"
 
 
 def detect_target():
+    """
+    Detect and store the architecture and download name for the build platform
+    """
+    global GO2RTC_ARCH, DOWNLOAD_NAME
+
     machine = platform.machine().lower()
     if sys.platform == "win32" and machine in ("amd64", "x86_64"):
-        return "win64", "win"
+        GO2RTC_ARCH = "win64"
+        DOWNLOAD_NAME = "win"
+        return
     if sys.platform == "darwin":
         if machine == "x86_64":
-            return "mac_amd64", "mac_intel"
+            GO2RTC_ARCH = "darwin_amd64"
+            DOWNLOAD_NAME = "mac_intel"
+            return
         if machine in ("arm64", "aarch64"):
-            return "mac_arm64", "mac"
+            GO2RTC_ARCH = "darwin_arm64"
+            DOWNLOAD_NAME = "mac"
+            return
     raise RuntimeError(f"Unsupported build platform: {sys.platform} {machine}")
 
 
 def download(url, destination):
+    """
+    Download a file from a URL to a local destination.
+
+    Args:
+        url (str): URL of the file to download
+        destination (Path): Local path where the downloaded file is written
+    """
     print(f"Downloading {url}")
     with requests.get(url, stream=True) as response:
         response.raise_for_status()
@@ -45,6 +65,14 @@ def download(url, destination):
 
 
 def extract_binary(archive_path, destination, member_name):
+    """
+    Extract a binary from an archive
+
+    Args:
+        archive_path (Path): Path to the archive
+        destination (Path): Local path where the binary is written
+        member_name (str): Base name of the archive member to extract
+    """
     with zipfile.ZipFile(archive_path) as archive:
         candidates = [name for name in archive.namelist() if Path(name).name.lower() == member_name.lower()]
         if not candidates:
@@ -53,7 +81,12 @@ def extract_binary(archive_path, destination, member_name):
             shutil.copyfileobj(source, target)
 
 
-def download_binaries(go2rtc_arch):
+def download_binaries():
+    """
+    Download go2rtc and ffmpeg binaries for the detected platform
+    """
+    go2rtc_arch = GO2RTC_ARCH
+
     binary_dir = ROOT / "bin"
     binary_dir.mkdir(exist_ok=True)
     go2rtc_path = binary_dir / "go2rtc"
@@ -65,10 +98,10 @@ def download_binaries(go2rtc_arch):
         temporary_path = Path(temporary_directory)
         go2rtc_archive = temporary_path / "go2rtc.zip"
         download(
-            f"https://github.com/csev1755/go2rtc/releases/download/{GO2RTC_VERSION}/go2rtc_{go2rtc_arch}.zip",
+            f"{GO2RTC_REPO}/releases/download/{GO2RTC_VERSION}/go2rtc_{go2rtc_arch}.zip",
             go2rtc_archive,
         )
-        go2rtc_member = "go2rtc.exe" if go2rtc_arch == "win64" else "go2rtc"
+        go2rtc_member = "go2rtc_windows_amd64.exe" if go2rtc_arch == "win64" else "go2rtc"
         extract_binary(go2rtc_archive, go2rtc_path, go2rtc_member)
 
         ffmpeg_archive = temporary_path / "ffmpeg.zip"
@@ -87,7 +120,16 @@ def download_binaries(go2rtc_arch):
         ffmpeg_path.chmod(ffmpeg_path.stat().st_mode | 0o111)
 
 
-def build_exe(download_name):
+def build_exe():
+    """
+    Build and stage the packaged MultiRok executable
+
+    The source version marker is temporarily updated with the project version and
+    abbreviated Git commit hash, then restored after the build
+    """
+    download_name = DOWNLOAD_NAME
+    print(f"Building {DOWNLOAD_NAME} target ({GO2RTC_ARCH})")
+
     with (ROOT / "pyproject.toml").open("rb") as project_file:
         version = tomllib.load(project_file)["project"]["version"]
     commit_hash = subprocess.run(
@@ -134,16 +176,23 @@ def build_exe(download_name):
 
 
 def build_docs():
-    sourcedir = ROOT / SOURCEDIR
-    builddir = ROOT / BUILDDIR
+    """
+    Clean and build the Sphinx HTML documentation
+    """
+    sourcedir = ROOT / SPHINX_SOURCE_DIR
+    builddir = ROOT / SPHINX_BUILD_DIR
+    print("Building Sphinx documentation")
 
     subprocess.run(["uv", "sync", "--group", "docs"], cwd=ROOT, check=True)
-    subprocess.run(SPHINXBUILD.split() + ["-M", "clean", str(sourcedir), str(builddir)], cwd=ROOT, check=True)
-    result = subprocess.run(SPHINXBUILD.split() + ["-M", SPHINX_TARGET, str(sourcedir), str(builddir)], cwd=ROOT)
+    subprocess.run(SPHINX_RUN.split() + ["-M", "clean", str(sourcedir), str(builddir)], cwd=ROOT, check=True)
+    result = subprocess.run(SPHINX_RUN.split() + ["-M", SPHINX_TARGET, str(sourcedir), str(builddir)], cwd=ROOT)
     sys.exit(result.returncode)
 
 
 def main():
+    """
+    Parse command-line arguments and run the selected build tasks
+    """
     parser = argparse.ArgumentParser(description="Manage build tasks for MultiRok")
 
     parser.add_argument(
@@ -164,18 +213,16 @@ def main():
 
     args = parser.parse_args()
 
+    detect_target()
+
     if args.docs:
-        print("Building Sphinx documentation")
         build_docs()
 
     if args.download:
-        go2rtc_arch, _ = detect_target()
-        download_binaries(go2rtc_arch)
+        download_binaries()
 
     if args.exe:
-        go2rtc_arch, download_name = detect_target()
-        print(f"Building {download_name} target ({go2rtc_arch})")
-        build_exe(download_name)
+        build_exe()
 
 
 if __name__ == "__main__":
