@@ -12,7 +12,7 @@ const settingsWindow = document.getElementById('settings-window');
 
 const playerNameInput = document.getElementById('player_name');
 const inputDeviceSelect = document.getElementById('input_device');
-const videoToggleInputs = document.querySelectorAll('input[name="video_toggle"]');
+const videoModeSelect = document.getElementById('video_mode');
 
 const inputElement = document.getElementById('input');
 const inputTemplate = document.getElementById('input-template');
@@ -22,7 +22,6 @@ const saveSettingsButton = document.getElementById('save-settings');
 const cancelSettingsButton = document.getElementById('cancel-settings');
 const defaultSettingsButton = document.getElementById('default-settings');
 
-let videoToggle = true;
 let currentPlayerId = null;
 
 /**
@@ -69,6 +68,7 @@ function saveSettings()
         ...settings,
         playerName : playerNameInput.value,
         inputDevice : inputDeviceSelect.value,
+        videoMode : videoModeSelect.value,
         mappings,
     }));
     // Send these settings to the server
@@ -89,6 +89,10 @@ function loadSettings()
     {
         inputDeviceSelect.value = settings.inputDevice;
     }
+    if (settings.videoMode)
+    {
+        videoModeSelect.value = settings.videoMode;
+    }
     if (settings.mappings)
     {
         CONTROLS.forEach(control => {
@@ -99,11 +103,6 @@ function loadSettings()
                 getButtonMap(control.button);
             }
         });
-    }
-    if (settings.videoToggle !== undefined)
-    {
-        videoToggle = settings.videoToggle;
-        videoToggleInputs.forEach(input => { input.checked = input.value === (videoToggle ? 'on' : 'off'); });
     }
 }
 
@@ -229,8 +228,12 @@ let streamIndex = 0;
 function updateStream(url)
 {
     const iframe = document.getElementById('stream-iframe');
-    if (iframe && videoToggle)
-        iframe.src = url;
+    if (iframe && videoModeSelect.value !== 'disabled')
+    {
+        const streamUrl = new URL(url);
+        streamUrl.searchParams.set('mode', videoModeSelect.value);
+        iframe.src = streamUrl.toString();
+    }
 }
 
 // Toggle video stream
@@ -240,9 +243,9 @@ function toggleVideo()
     if (!iframe)
         return;
 
-    if (videoToggle && STREAMS.length)
+    if (videoModeSelect.value !== 'disabled' && STREAMS.length)
     {
-        iframe.src = STREAMS[streamIndex].url;
+        updateStream(STREAMS[streamIndex].url);
         if (streamLabel)
             streamLabel.textContent = STREAMS[streamIndex].name;
     }
@@ -260,7 +263,7 @@ function toggleVideo()
  */
 function cycleStream(direction)
 {
-    if (!STREAMS.length || !videoToggle)
+    if (!STREAMS.length || videoModeSelect.value === 'disabled')
         return;
     streamIndex = (streamIndex + direction + STREAMS.length) % STREAMS.length;
     streamLabel.textContent = STREAMS[streamIndex].name;
@@ -566,18 +569,14 @@ function initUI()
         clearButtonFeedback();
     });
 
-    videoToggleInputs.forEach(input => {
-        input.addEventListener('change', () => {
-            const value = input.value === 'on';
-            videoToggle = value;
-            const saved = localStorage.getItem('playerSettings');
-            const settings = saved ? JSON.parse(saved) : {};
-            localStorage.setItem('playerSettings', JSON.stringify({
-                ...settings,
-                videoToggle : value,
-            }));
-            toggleVideo();
-        });
+    videoModeSelect.addEventListener('change', () => {
+        const saved = localStorage.getItem('playerSettings');
+        const settings = saved ? JSON.parse(saved) : {};
+        localStorage.setItem('playerSettings', JSON.stringify({
+            ...settings,
+            videoMode : videoModeSelect.value,
+        }));
+        toggleVideo();
     });
 
     initDrag();
