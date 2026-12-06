@@ -1,7 +1,8 @@
-import serial
-import serial.tools.list_ports
 import threading
 import time
+
+import serial
+import serial.tools.list_ports
 
 from devices.vehicle import Vehicle
 
