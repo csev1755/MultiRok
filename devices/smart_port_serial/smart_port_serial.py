@@ -27,7 +27,6 @@ class SmartPortSerial(Vehicle):
     def connect_serial(self):
         """
         Establishes a serial connection to the Smart Port serial device if not already connected.
-        Sends the configuration packet using send_configuration() once the connection is established.
         """
         if SmartPortSerial.serial is None:
             try:
@@ -46,13 +45,11 @@ class SmartPortSerial(Vehicle):
                     SmartPortSerial.serial = serial.Serial(self.config["serial_port"], 1000000)
                     print(f" * Connected to Smart Port serial device at '{self.config['serial_port']}'")
 
-                time.sleep(3)  # Give Time for Arduino Devices to Perform Automatic Reset
-
                 if SmartPortSerial._receive_thread is None or not SmartPortSerial._receive_thread.is_alive():
                     SmartPortSerial._receive_thread = threading.Thread(target=self._receive_packet_loop, daemon=True)
                     SmartPortSerial._receive_thread.start()
-
-                self.send_configuration()
+                elif SmartPortSerial._receive_thread is threading.Thread and SmartPortSerial._receive_thread.is_alive():
+                    SmartPortSerial._receive_thread.restart()
 
                 return True
             except serial.SerialException as e:
@@ -149,8 +146,12 @@ class SmartPortSerial(Vehicle):
 
     def _receive_packet_loop(self):
         """
+        Sends the one-time configuration packet before entering loop.
         Continuously receives response packets from serial in a background thread.
         """
+        time.sleep(3)  # Give Time for Arduino Devices to Perform Automatic Reset
+        self.send_configuration()
+
         while SmartPortSerial.serial is not None:
             try:
                 if SmartPortSerial.serial.in_waiting >= 27:
