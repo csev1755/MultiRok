@@ -23,6 +23,19 @@ CONFIG_SCHEMA = {
                 "label": "Enable Video",
                 "description": "Enables video streaming using go2rtc when enabled.",
             },
+            "motd": {
+                "type": "str",
+                "default": "Please click connect to join the session.",
+                "label": "MOTD",
+                "description": "Welcome message for the website splash page.",
+            },
+            "ws_timeout": {
+                "default": 240,
+                "min": 1,
+                "max": 3600,
+                "label": "Websocket Timeout",
+                "description": "Timeout for websocket connections in seconds.",
+            },
             "player_timeout": {
                 "type": "int",
                 "default": 30,

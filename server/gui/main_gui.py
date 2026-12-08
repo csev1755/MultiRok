@@ -319,8 +319,8 @@ class MultiRokGUI(QMainWindow):
         self.player_list_tree.clear()
         connected_player_count = 0
 
-        for player_id, player in self.play_manager.players.items():
-            if player.socket_id:
+        for player in self.play_manager.players:
+            if player.active:
                 connected_player_count += 1
                 player_name = player.player_name or "No Name"
 
@@ -329,7 +329,7 @@ class MultiRokGUI(QMainWindow):
 
                 if player.selection:
                     selection_id_text = str(player.selection)
-                    vehicle = self.play_manager.get_vehicle_from_id(player.selection)
+                    vehicle = self.play_manager.vehicles[player.selection - 1]
                     if vehicle:
                         vehicle_name_text = vehicle.name
 
@@ -337,7 +337,7 @@ class MultiRokGUI(QMainWindow):
                 buttons_text = ", ".join(sorted(active_buttons)) if active_buttons else ""
 
                 self.player_list_tree.addTopLevelItem(
-                    QTreeWidgetItem([str(player_id), player_name, selection_id_text, vehicle_name_text, buttons_text])
+                    QTreeWidgetItem([str(player.player_id), player_name, selection_id_text, vehicle_name_text, buttons_text])
                 )
 
         # Total Player Count
