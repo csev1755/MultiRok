@@ -86,7 +86,7 @@ class Go2RTC:
                     device_id = None
 
                 if device_id:
-                    device_url = f"ffmpeg:device?video_device_id={device_id}"
+                    device_url = f"ffmpeg:device?video={device_id}"
                 else:
                     device_url = f"ffmpeg:device?video={name}"
 
