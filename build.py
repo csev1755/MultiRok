@@ -5,9 +5,11 @@ import requests
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -24,26 +26,53 @@ GO2RTC_REPO = "https://github.com/AlexxIT/go2rtc"
 GO2RTC_VERSION = "v1.10.0"
 
 
+@dataclass
+class Target:
+    """
+    Values that differ between build platforms
+    """
+
+    arch_friendly: str
+    executable_name: str
+    go2rtc_archive: str
+    go2rtc_binary: str
+    ffmpeg_url: str
+    ffmpeg_binary: str
+
+
 def detect_target():
     """
-    Detect and store the architecture and download name for the build platform
+    Return the build settings for the current platform and architecture
     """
-    global GO2RTC_ARCH, DOWNLOAD_NAME
-
     machine = platform.machine().lower()
+
     if sys.platform == "win32" and machine in ("amd64", "x86_64"):
-        GO2RTC_ARCH = "win64"
-        DOWNLOAD_NAME = "win"
-        return
+        return Target(
+            arch_friendly="win",
+            executable_name="MultiRok.exe",
+            go2rtc_archive="go2rtc_win64.zip",
+            go2rtc_binary="go2rtc_windows_amd64.exe",
+            ffmpeg_url="https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+            ffmpeg_binary="ffmpeg.exe",
+        )
+
     if sys.platform == "darwin":
         if machine == "x86_64":
-            GO2RTC_ARCH = "darwin_amd64"
-            DOWNLOAD_NAME = "mac_intel"
-            return
-        if machine in ("arm64", "aarch64"):
-            GO2RTC_ARCH = "darwin_arm64"
-            DOWNLOAD_NAME = "mac"
-            return
+            arch, arch_friendly = "amd64", "mac_intel"
+        elif machine in ("arm64", "aarch64"):
+            arch, arch_friendly = "arm64", "mac"
+        else:
+            raise RuntimeError(f"Unsupported architecture: {machine}")
+
+        return Target(
+            arch_friendly=arch_friendly,
+            executable_name="MultiRok",
+            go2rtc_archive=f"go2rtc_darwin_{arch}.tar.gz",
+            go2rtc_binary=f"go2rtc_darwin_{arch}",
+            ffmpeg_url=f"https://ffmpeg.martin-riedl.de/redirect/latest/macos/{arch}/snapshot/ffmpeg.zip",
+            ffmpeg_binary="ffmpeg",
+        )
+
     raise RuntimeError(f"Unsupported build platform: {sys.platform} {machine}")
 
 
@@ -66,69 +95,73 @@ def download(url, destination):
 
 def extract_binary(archive_path, destination, member_name):
     """
-    Extract a binary from an archive
+    Extract a binary from a zip or tar archive
 
     Args:
         archive_path (Path): Path to the archive
         destination (Path): Local path where the binary is written
         member_name (str): Base name of the archive member to extract
     """
-    with zipfile.ZipFile(archive_path) as archive:
-        candidates = [name for name in archive.namelist() if Path(name).name.lower() == member_name.lower()]
-        if not candidates:
-            raise RuntimeError(f"{member_name} was not found in {archive_path}")
-        with archive.open(candidates[0]) as source, destination.open("wb") as target:
-            shutil.copyfileobj(source, target)
+    if zipfile.is_zipfile(archive_path):
+        with zipfile.ZipFile(archive_path) as archive:
+            for name in archive.namelist():
+                if Path(name).name == member_name:
+                    with archive.open(name) as source, destination.open("wb") as target:
+                        shutil.copyfileobj(source, target)
+                    return
+    elif tarfile.is_tarfile(archive_path):
+        with tarfile.open(archive_path) as archive:
+            for member in archive:
+                if member.isfile() and Path(member.name).name == member_name:
+                    with archive.extractfile(member) as source, destination.open("wb") as target:
+                        shutil.copyfileobj(source, target)
+                    return
+    else:
+        raise RuntimeError(f"Unsupported archive format: {archive_path}")
+
+    raise RuntimeError(f"{member_name} was not found in {archive_path}")
 
 
-def download_binaries():
+def download_binaries(target):
     """
-    Download go2rtc and ffmpeg binaries for the detected platform
+    Download go2rtc and ffmpeg binaries
+
+    Args:
+        target (Target): Build settings for the current platform
     """
-    go2rtc_arch = GO2RTC_ARCH
+    go2rtc_url = f"{GO2RTC_REPO}/releases/download/{GO2RTC_VERSION}/{target.go2rtc_archive}"
 
     binary_dir = ROOT / "bin"
     binary_dir.mkdir(exist_ok=True)
-    go2rtc_path = binary_dir / "go2rtc"
-    ffmpeg_path = binary_dir / "ffmpeg.bin"
-    for path in (go2rtc_path, binary_dir / "go2rtc.exe", ffmpeg_path):
-        path.unlink(missing_ok=True)
+    (binary_dir / "go2rtc.exe").unlink(missing_ok=True)
 
     with tempfile.TemporaryDirectory() as temporary_directory:
-        temporary_path = Path(temporary_directory)
-        go2rtc_archive = temporary_path / "go2rtc.zip"
-        download(
-            f"{GO2RTC_REPO}/releases/download/{GO2RTC_VERSION}/go2rtc_{go2rtc_arch}.zip",
-            go2rtc_archive,
-        )
-        go2rtc_member = "go2rtc_windows_amd64.exe" if go2rtc_arch == "win64" else "go2rtc"
-        extract_binary(go2rtc_archive, go2rtc_path, go2rtc_member)
+        for url, member, name in (
+            (go2rtc_url, target.go2rtc_binary, "go2rtc"),
+            (target.ffmpeg_url, target.ffmpeg_binary, "ffmpeg.bin"),
+        ):
+            destination = binary_dir / name
+            destination.unlink(missing_ok=True)
 
-        ffmpeg_archive = temporary_path / "ffmpeg.zip"
-        if go2rtc_arch == "win64":
-            ffmpeg_url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
-            ffmpeg_member = "ffmpeg.exe"
-        else:
-            architecture = go2rtc_arch.removeprefix("mac_")
-            ffmpeg_url = f"https://ffmpeg.martin-riedl.de/redirect/latest/macos/{architecture}/snapshot/ffmpeg.zip"
-            ffmpeg_member = "ffmpeg"
-        download(ffmpeg_url, ffmpeg_archive)
-        extract_binary(ffmpeg_archive, ffmpeg_path, ffmpeg_member)
+            archive_path = Path(temporary_directory) / f"{name}.archive"
+            download(url, archive_path)
+            extract_binary(archive_path, destination, member)
 
-    if os.name != "nt":
-        go2rtc_path.chmod(go2rtc_path.stat().st_mode | 0o111)
-        ffmpeg_path.chmod(ffmpeg_path.stat().st_mode | 0o111)
+            if os.name != "nt":
+                destination.chmod(destination.stat().st_mode | 0o111)
 
 
-def build_exe():
+def build_exe(target):
     """
     Build and stage the packaged MultiRok executable
 
     The source version marker is temporarily updated with the project version and
     abbreviated Git commit hash, then restored after the build
+
+    Args:
+        target (Target): Build settings for the current platform
     """
-    download_name = DOWNLOAD_NAME
-    print(f"Building {DOWNLOAD_NAME} target ({GO2RTC_ARCH})")
+    print(f"Building target: {target.arch_friendly}")
 
     with (ROOT / "pyproject.toml").open("rb") as project_file:
         version = tomllib.load(project_file)["project"]["version"]
@@ -156,7 +189,7 @@ def build_exe():
     try:
         dist_dir = ROOT / "dist"
         dist_dir.mkdir(exist_ok=True)
-        executable = dist_dir / ("MultiRok.exe" if sys.platform == "win32" else "MultiRok")
+        executable = dist_dir / target.executable_name
         executable.unlink(missing_ok=True)
         subprocess.run(["uv", "sync"], cwd=ROOT, check=True)
         subprocess.run(["uv", "run", "pyinstaller", "pyinstaller.spec"], cwd=ROOT, check=True)
@@ -167,7 +200,7 @@ def build_exe():
         raise RuntimeError(f"PyInstaller did not produce {executable.name}")
     shutil.copy2(ROOT / "settings.ini", dist_dir / "settings.ini")
 
-    artifact_name = f"MultiRok_{version}_{commit_hash}_{download_name}"
+    artifact_name = f"MultiRok_{version}_{commit_hash}_{target.arch_friendly}"
     github_env = os.environ.get("GITHUB_ENV")
     if github_env:
         with open(github_env, "a", encoding="utf-8") as environment_file:
@@ -213,16 +246,16 @@ def main():
 
     args = parser.parse_args()
 
-    detect_target()
+    target = detect_target()
 
     if args.docs:
         build_docs()
 
     if args.download:
-        download_binaries()
+        download_binaries(target)
 
     if args.exe:
-        build_exe()
+        build_exe(target)
 
 
 if __name__ == "__main__":
