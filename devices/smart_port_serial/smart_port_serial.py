@@ -68,7 +68,7 @@ class SmartPortSerial(Vehicle):
             [
                 253,
                 int(self.play_manager.allow_share),
-                int(sum(1 for v in self.play_manager.vehicles() if v.type == self.type) > 8),
+                int(sum(1 for v in self.play_manager.vehicles if v.type == self.type) > 8),
                 int(self.config.getboolean("enable_wifi")),
                 0,  # Reserved for future use.
                 255,
@@ -113,14 +113,14 @@ class SmartPortSerial(Vehicle):
         """
         available_controllers = 12 - SmartPortSerial.sp_player_ids.count(1)
         packet = bytearray([254])
-        for vehicle in self.play_manager.vehicles:
-            if vehicle.type != self.type:
-                continue
-            byte1, byte2 = self.encode_controls(vehicle.controls)
-            for player_id in sorted(vehicle.player_ids):
-                if not available_controllers:
-                    break
-                packet.extend([player_id + 1, vehicle.id - 1, byte1, byte2])
+        for player in self.play_manager.players:
+            if not available_controllers:
+                break
+            if player.active and player.selected_vehicle and player.selected_vehicle.type == self.type:
+                player_id = player.player_id
+                vehicle_id = player.selected_vehicle.id
+                byte1, byte2 = self.encode_controls(player.selected_vehicle.controls)
+                packet.extend([player_id + 2, vehicle_id - 1, byte1, byte2])
                 available_controllers -= 1
         packet.append(255)
         self.send_packet(packet)
