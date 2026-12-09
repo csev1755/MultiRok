@@ -112,6 +112,18 @@ CONFIG_SCHEMA = {
         "type": "vehicle_dynamic_map",
         "description": "Configuration of all vehicle numbers, names, and types.  Vehicle numbers must start with 1 and count upwards consecutively.",
         "vehicle_types": {
+            "rok_star_serial": {
+                "label": "Rok Star Serial",
+                "max_key": 255,
+                "options": {
+                    "serial_port": {
+                        "type": "str",
+                        "default": "auto",
+                        "label": "Serial Port",
+                        "description": "COM port, device path, or 'auto' for automatic port detection.",
+                    },
+                },
+            },
             "smart_port_serial": {
                 "label": "Smart Port Serial",
                 "max_key": 15,
