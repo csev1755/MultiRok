@@ -133,7 +133,6 @@ def download_binaries(target):
 
     binary_dir = ROOT / "bin"
     binary_dir.mkdir(exist_ok=True)
-    (binary_dir / "go2rtc.exe").unlink(missing_ok=True)
 
     with tempfile.TemporaryDirectory() as temporary_directory:
         for url, member, name in (
