@@ -44,16 +44,18 @@ const STREAMS = streamLabel ? Object.entries(JSON.parse(streamLabel.dataset.stre
  * @type {Array<{button: string, key_default: string, gamepad_default: number}>}
  */
 const CONTROLS = [
+    {button : 'DPAD_UP', key_default : 'KeyW', gamepad_default : 12},
+    {button : 'DPAD_DOWN', key_default : 'KeyS', gamepad_default : 13},
+    {button : 'DPAD_LEFT', key_default : 'KeyA', gamepad_default : 14},
+    {button : 'DPAD_RIGHT', key_default : 'KeyD', gamepad_default : 15},
     {button : 'A_BUTTON', key_default : 'KeyF', gamepad_default : 0},
     {button : 'B_BUTTON', key_default : 'KeyG', gamepad_default : 1},
     {button : 'X_BUTTON', key_default : 'KeyR', gamepad_default : 2},
     {button : 'Y_BUTTON', key_default : 'KeyT', gamepad_default : 3},
     {button : 'LEFT_TRIGGER', key_default : 'Digit1', gamepad_default : 6},
     {button : 'RIGHT_TRIGGER', key_default : 'Digit3', gamepad_default : 7},
-    {button : 'DPAD_UP', key_default : 'KeyW', gamepad_default : 12},
-    {button : 'DPAD_DOWN', key_default : 'KeyS', gamepad_default : 13},
-    {button : 'DPAD_LEFT', key_default : 'KeyA', gamepad_default : 14},
-    {button : 'DPAD_RIGHT', key_default : 'KeyD', gamepad_default : 15},
+    {button : 'EXTRA_1', key_default : 'KeyC', gamepad_default : 10},
+    {button : 'EXTRA_2', key_default : 'KeyV', gamepad_default : 11},
     {button : 'SELECT_UP', key_default : 'KeyE', gamepad_default : 9},
     {button : 'SELECT_DOWN', key_default : 'KeyQ', gamepad_default : 8},
     {button : 'CAM_NEXT', key_default : 'Period', gamepad_default : 5},

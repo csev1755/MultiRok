@@ -6,7 +6,6 @@ import serial.tools.list_ports
 
 from devices.vehicle import Vehicle
 
-# TODO: Button 1 and 2 Implementation in Frontend
 # TODO: Serial Send Thread for Continuous Sending
 
 
@@ -87,10 +86,10 @@ class RokStarSerial(Vehicle):
         b_rt = "RIGHT_TRIGGER" in controls
         b_lt = "LEFT_TRIGGER" in controls
 
-        b_1 = "1_BUTTON" in controls
-        b_2 = "2_BUTTON" in controls
+        b_1 = "EXTRA_1" in controls
+        b_2 = "EXTRA_2" in controls
 
-        b_hey = ("DPAD_UP" in controls) and ("DPAD_DOWN" in controls) and ("DPAD_LEFT" in controls) and ("DPAD_RIGHT" in controls)
+        b_hey = ("EXTRA_1" in controls) and ("EXTRA_2" in controls) and ("DPAD_LEFT" in controls) and ("DPAD_RIGHT" in controls)
 
         byte1 = (b_y << 7) | (b_x << 6) | (b_b << 5) | (b_a << 4) | (right << 3) | (left << 2) | (down << 1) | up
         byte2 = (b_hey << 4) | (b_2 << 3) | (b_1 << 2) | (b_rt << 1) | b_lt
