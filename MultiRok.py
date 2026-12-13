@@ -19,7 +19,7 @@ version_string = "MultiRok (dev)"
 
 # Handle paths when bundled via PyInstaller
 if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-    app_dir = os.path.abspath(os.path.dirname(sys.executable))
+    app_dir = getattr(sys, "_MEIPASS")
     bundle_dir = getattr(sys, "_MEIPASS")
 else:
     app_dir = "."

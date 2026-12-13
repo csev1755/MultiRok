@@ -188,16 +188,10 @@ def build_exe(target):
     try:
         dist_dir = ROOT / "dist"
         dist_dir.mkdir(exist_ok=True)
-        executable = dist_dir / target.executable_name
-        executable.unlink(missing_ok=True)
         subprocess.run(["uv", "sync"], cwd=ROOT, check=True)
-        subprocess.run(["uv", "run", "pyinstaller", "pyinstaller.spec"], cwd=ROOT, check=True)
+        subprocess.run(["uv", "run", "pyinstaller", "--clean", "--noconfirm", "pyinstaller.spec"], cwd=ROOT, check=True)
     finally:
         source_path.write_bytes(original_source)
-
-    if not executable.is_file():
-        raise RuntimeError(f"PyInstaller did not produce {executable.name}")
-    shutil.copy2(ROOT / "settings.ini", dist_dir / "settings.ini")
 
     artifact_name = f"MultiRok_{version}_{commit_hash}_{target.arch_friendly}"
     github_env = os.environ.get("GITHUB_ENV")
