@@ -141,7 +141,23 @@ class Go2RTC:
         with open(self.config, "w") as f:
             yaml.dump(self.go2rtc_config, f, default_flow_style=False, sort_keys=False)
 
-        self.proc = subprocess.Popen([self.bin, "-c", self.config])
+        # Set Windows-specific subprocess arguments to hide the go2rtc console window
+        win_subprocess_args = (
+            {
+                "creationflags": subprocess.CREATE_NO_WINDOW,
+                "startupinfo": subprocess.STARTUPINFO(
+                    dwFlags=subprocess.STARTF_USESHOWWINDOW,
+                    wShowWindow=subprocess.SW_HIDE,
+                ),
+            }
+            if os.name == "nt"
+            else {}
+        )
+
+        self.proc = subprocess.Popen(
+            [self.bin, "-c", self.config],
+            **win_subprocess_args,
+        )
 
         for _ in range(10):
             try:
