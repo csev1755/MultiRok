@@ -6,7 +6,10 @@ import serial.tools.list_ports
 
 from devices.vehicle import Vehicle
 
-# TODO: Serial Send Thread for Continuous Sending
+# TODO: Cleanup Thread Code
+# TODO: Auto Device Detection
+# TODO: Parse Received ACKs
+# TODO: General Cleanup
 
 
 class RokStarSerial(Vehicle):
@@ -16,14 +19,15 @@ class RokStarSerial(Vehicle):
     """
 
     type = "rok_star_serial"
-    num_rs_vehicles = 0
     serial = None
     serial_sequence = 0
+
     _receive_thread = None
+    _transmit_thread = None
+    transmit_event = threading.Event()
 
     def __init__(self, play_manager, config, id, name, logger):
         super().__init__(play_manager, config, id, name, logger)
-        RokStarSerial.num_rs_vehicles += 1
 
     def connect_serial(self):
         """
@@ -35,7 +39,7 @@ class RokStarSerial(Vehicle):
                     device_found = False
                     for port in serial.tools.list_ports.comports():
                         if port.vid == 0x303A:  # ESP32 VID
-                            RokStarSerial.serial = serial.Serial(port.device, 1000000)
+                            RokStarSerial.serial = serial.Serial(port.device, 1000000, write_timeout=5)
                             print(f" * Auto detected and connected to Rok Star serial device at '{port.device}'")
                             device_found = True
                             break
@@ -51,6 +55,12 @@ class RokStarSerial(Vehicle):
                     RokStarSerial._receive_thread.start()
                 elif RokStarSerial._receive_thread is threading.Thread and RokStarSerial._receive_thread.is_alive():
                     RokStarSerial._receive_thread.restart()
+
+                if RokStarSerial._transmit_thread is None or not RokStarSerial._transmit_thread.is_alive():
+                    RokStarSerial._transmit_thread = threading.Thread(target=self._transmit_packet_loop, daemon=True)
+                    RokStarSerial._transmit_thread.start()
+                elif RokStarSerial._transmit_thread is threading.Thread and RokStarSerial._transmit_thread.is_alive():
+                    RokStarSerial._transmit_thread.restart()
 
                 return True
             except serial.SerialException as e:
@@ -112,16 +122,11 @@ class RokStarSerial(Vehicle):
 
     def control(self):
         """
-        Constructs and sends a packet containing the state of all players to the serial device.
+        Signals to the transmit thread that a packet should be sent.
         """
-        RokStarSerial.serial_sequence = (RokStarSerial.serial_sequence + 1) % 256
-        packet = bytearray([0xA5, RokStarSerial.serial_sequence & 0xFF, RokStarSerial.num_rs_vehicles])
-        for vehicle in self.play_manager.vehicles:
-            if vehicle.type == self.type:
-                byte1, byte2 = self.encode_controls(vehicle.controls)
-                packet.extend([vehicle.id, byte1, byte2])
-        packet.append(self.compute_crc8(packet))
-        self.send_packet(packet)
+        if not self.connect_serial():
+            return
+        RokStarSerial.transmit_event.set()
 
     def send_packet(self, packet):
         """
@@ -161,4 +166,24 @@ class RokStarSerial(Vehicle):
                 self.logger.error(f"Cannot connect to Rok Star serial device at '{self.config['serial_port']}'")
                 RokStarSerial.serial = None
 
-            time.sleep(0.01)
+            time.sleep(0.1)
+
+    def _transmit_packet_loop(self):
+        """
+        Sends control packet when commanded by control(), but at least every second.
+        """
+        while RokStarSerial.serial is not None:
+            RokStarSerial.transmit_event.wait(timeout=1)
+            RokStarSerial.transmit_event.clear()
+
+            RokStarSerial.serial_sequence = (RokStarSerial.serial_sequence + 1) % 256
+            packet = bytearray([0xA5, RokStarSerial.serial_sequence & 0xFF, 0x00])
+            num_vehicles = 0
+            for vehicle in self.play_manager.vehicles:
+                if vehicle.type == self.type and vehicle.id < 255 and num_vehicles < 32:
+                    num_vehicles += 1
+                    byte1, byte2 = self.encode_controls(vehicle.controls)
+                    packet.extend([vehicle.id, byte1, byte2])
+            packet[2] = num_vehicles
+            packet.append(self.compute_crc8(packet))
+            self.send_packet(packet)
