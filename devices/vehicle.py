@@ -1,4 +1,10 @@
+from __future__ import annotations
+
+import builtins
 from abc import ABC, abstractmethod
+from typing import ClassVar
+
+from settings_schema import VehicleTypeSchema
 
 
 class Vehicle(ABC):
@@ -14,14 +20,22 @@ class Vehicle(ABC):
         vehicle_types (dict): Mapping of type names to device-specific vehicle classes.
     """
 
-    type = None
-    vehicle_types = {}
+    type: ClassVar[str | None] = None
+    settings_schema: ClassVar[VehicleTypeSchema]
+    vehicle_types: ClassVar[dict[str, builtins.type[Vehicle]]] = {}
 
     def __init_subclass__(cls):
         """
         Registers vehicle subclasses in the vehicle_types registry.
         """
         super().__init_subclass__()
+        if cls.type is None:
+            raise TypeError(f"{cls.__name__} must define a vehicle type")
+        settings_schema = getattr(cls, "settings_schema", None)
+        if not isinstance(settings_schema, VehicleTypeSchema):
+            raise TypeError(f"{cls.__name__} must define a vehicle settings schema")
+        if settings_schema.key != cls.type:
+            raise ValueError(f"{cls.__name__} settings schema key must match its vehicle type")
         Vehicle.vehicle_types[cls.type] = cls
 
     def __init__(self, play_manager, config, id, name, logger):

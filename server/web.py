@@ -1,11 +1,105 @@
 import asyncio
 import json
 import os
+from dataclasses import dataclass, field
 
 import aiohttp
 import aiohttp_jinja2
 import jinja2
 from aiohttp import web
+
+from settings_schema import OptionFields, OptionSchema, SettingsPageSchema
+
+
+@dataclass(frozen=True)
+class WebServerSettings(OptionFields):
+    """Settings for binding the web server and configuring player sessions."""
+
+    listen_ip: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            default="0.0.0.0",
+            label="Listen IP",
+            description="IP address the web server will listen on.",
+        )
+    )
+    listen_port: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="int",
+            default=5001,
+            min=1,
+            max=65535,
+            label="Listen Port",
+            description="Port the web server will listen on.",
+        )
+    )
+    enable_video: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="bool",
+            default=False,
+            label="Enable Video",
+            description="Enables video streaming using go2rtc when enabled.",
+        )
+    )
+    motd: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            default="Please click connect to join the session.",
+            label="MOTD",
+            description="Welcome message for the website splash page.",
+        )
+    )
+    ws_timeout: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            default=240,
+            min=1,
+            max=3600,
+            label="Websocket Timeout",
+            description="Timeout for websocket connections in seconds.",
+        )
+    )
+    player_timeout: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="int",
+            default=30,
+            min=1,
+            max=600,
+            label="Vehicle Timeout",
+            description="Number of seconds before a player loses their selection if no inputs are made.",
+        )
+    )
+    max_players: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="int",
+            default=12,
+            min=1,
+            max=100,
+            label="Maximum Players",
+            description="Maximum number of connected players.",
+        )
+    )
+    max_player_name_length: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="int",
+            default=20,
+            min=1,
+            max=100,
+            label="Maximum Player Name Length",
+            description="Maximum number of characters allowed for player names.",
+        )
+    )
+    allow_share: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="bool",
+            default=False,
+            label="Allow Share",
+            description="Allows players to share vehicles when selected.",
+        )
+    )
+
+
+WEB_SERVER_SCHEMA = SettingsPageSchema(
+    label="Web Server",
+    options=WebServerSettings(),
+)
 
 
 def init_webserver(bundle_dir, config, play_manager, server_name):

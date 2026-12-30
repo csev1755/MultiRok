@@ -1,15 +1,30 @@
 import threading
 import time
+from dataclasses import dataclass, field
 
 import serial
 import serial.tools.list_ports
 
 from devices.vehicle import Vehicle
+from settings_schema import OptionFields, OptionSchema, VehicleTypeSchema
 
 # TODO: Cleanup Thread Code
 # TODO: Auto Device Detection
 # TODO: Parse Received ACKs
 # TODO: General Cleanup
+
+
+@dataclass(frozen=True)
+class RokStarSerialSettings(OptionFields):
+    """Options for connecting to a Rok Star Serial device."""
+
+    serial_port: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            default="auto",
+            label="Serial Port",
+            description="COM port, device path, or 'auto' for automatic port detection.",
+        )
+    )
 
 
 class RokStarSerial(Vehicle):
@@ -19,6 +34,12 @@ class RokStarSerial(Vehicle):
     """
 
     type = "rok_star_serial"
+    settings_schema = VehicleTypeSchema(
+        key=type,
+        label="Rok Star Serial",
+        max_key=255,
+        options=RokStarSerialSettings(),
+    )
     serial = None
     serial_sequence = 0
 

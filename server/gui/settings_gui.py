@@ -1,5 +1,6 @@
 import configparser
 import os
+from dataclasses import fields
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -26,7 +27,18 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from server.config import CONFIG_SCHEMA
+from devices import VEHICLE_TYPES_SCHEMA
+from MultiRok import LOGGING_SCHEMA
+from server.go2rtc import VIDEO_STREAMS_SCHEMA
+from server.web import WEB_SERVER_SCHEMA
+from settings_schema import DynamicMapSchema, OptionSchema, SettingsPageSchema, SettingsSchema, VehicleDynamicMapSchema, VehicleTypeSchema
+
+CONFIG_SCHEMA = SettingsSchema(
+    webserver=WEB_SERVER_SCHEMA,
+    logging=LOGGING_SCHEMA,
+    video_streams=VIDEO_STREAMS_SCHEMA,
+    vehicle_types=VEHICLE_TYPES_SCHEMA,
+)
 
 
 def _parse_bool(raw_value):
@@ -89,7 +101,7 @@ class SettingsEditorDialog(QDialog):
         parent (QWidget | None): Parent QWidget that opened the dialog.
         config (ConfigParser): Loaded configuration parser instance.
         widgets_map (dict): Maps schema section keys or `(section, option)` tuples to `(config_section_type, widget_or_table)`.
-        _table_schemas (dict): Stores each table section's schema dictionary.
+        _table_schemas (dict): Stores dynamic table schema objects by INI section name.
         restart_requested (bool): Flag checked by the parent widget after closing to see if a restart is needed.
     """
 
@@ -106,7 +118,7 @@ class SettingsEditorDialog(QDialog):
         self.config = self._load_config_parser(config_file)
 
         self.widgets_map = {}
-        self._table_schemas = {}
+        self._table_schemas: dict[str, DynamicMapSchema | VehicleDynamicMapSchema] = {}
         self.restart_requested = False
 
         self.setWindowTitle("Settings Editor")
@@ -222,22 +234,23 @@ class SettingsEditorDialog(QDialog):
                 parent_tree_item.addChild(tree_item)
             return tree_item
 
-        for section_name, section_schema in CONFIG_SCHEMA.items():
-            section_type = section_schema.get("type", "settings_page")  # Fallback to "settings_page"
-            section_label = section_schema.get("label", section_name)  # Fallback to section_name
+        for section_field in fields(CONFIG_SCHEMA):
+            section_name = section_field.name
+            section_schema = getattr(CONFIG_SCHEMA, section_name)
+            section_label = section_schema.label
 
-            if section_type == "settings_page":
+            if isinstance(section_schema, SettingsPageSchema):
                 settings_page = self.create_settings_page(section_name, section_schema)
                 add_page_to_ui(settings_page, section_label)
 
-            elif section_type == "vehicle_dynamic_map":
+            elif isinstance(section_schema, VehicleDynamicMapSchema):
                 vehicles_page = self.create_vehicle_dynamic_map_page(section_name, section_schema)
                 vehicle_map_tree_item = add_page_to_ui(vehicles_page, section_label)
 
-                vehicle_types = section_schema.get("vehicle_types", {})  # Fallback to {}
-                for vehicle_type_key, vehicle_type_schema in vehicle_types.items():
-                    if vehicle_type_schema.get("options"):
-                        vehicle_type_label = vehicle_type_schema.get("label", vehicle_type_key)  # Fallback to key
+                for vehicle_type_schema in section_schema.vehicle_types:
+                    vehicle_type_key = vehicle_type_schema.key
+                    if fields(vehicle_type_schema.options):
+                        vehicle_type_label = vehicle_type_schema.label
                         vehicle_settings_page = self.create_settings_page(vehicle_type_key, vehicle_type_schema)
                         add_page_to_ui(
                             vehicle_settings_page,
@@ -247,7 +260,7 @@ class SettingsEditorDialog(QDialog):
 
                 vehicle_map_tree_item.setExpanded(True)
 
-            elif section_type == "dynamic_map":
+            elif isinstance(section_schema, DynamicMapSchema):
                 dynamic_map_page = self.create_dynamic_map_page(section_name, section_schema)
                 add_page_to_ui(dynamic_map_page, section_label)
 
@@ -262,13 +275,13 @@ class SettingsEditorDialog(QDialog):
     # GENERIC SETTINGS PAGE
     # ------------------------------------------------------------------
 
-    def create_settings_page(self, page_name, page_schema):
+    def create_settings_page(self, page_name, page_schema: SettingsPageSchema | VehicleTypeSchema):
         """
         Create a scrollable form page for standard key/value schema options.
 
         Args:
             page_name (str): Name of this settings page / config section.
-            page_schema (dict): Schema dictionary defining the page and its options.
+            page_schema: Schema object defining the page and its options.
 
         Returns:
             QScrollArea: Scrollable widget holding the form controls for the settings page.
@@ -281,9 +294,10 @@ class SettingsEditorDialog(QDialog):
         page_form_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         page_form_layout.setSpacing(16)
 
-        options_map = page_schema.get("options", {})  # Fallback to {}
-        for option_name, option_schema in options_map.items():
-            option_type = option_schema.get("type", "str")  # Fallback to "str"
+        for option_field in fields(page_schema.options):
+            option_name = option_field.name
+            option_schema = getattr(page_schema.options, option_name)
+            option_type = option_schema.type
             current_value = self._get_val_from_config(page_name, option_name, option_schema)
             option_widget = self._create_option_widget(option_type, option_schema, current_value)
             self.widgets_map[(page_name, option_name)] = (option_type, option_widget)
@@ -293,11 +307,11 @@ class SettingsEditorDialog(QDialog):
             option_layout.setContentsMargins(0, 0, 0, 0)
             option_layout.setSpacing(4)
 
-            option_label_text = option_schema.get("label", option_name)  # Fallback to option_name
+            option_label_text = option_schema.label or option_name
             option_label = QLabel(f"<b>{option_label_text}</b>")
             option_layout.addWidget(option_label)
 
-            option_description = option_schema.get("description", "")  # Fallback to ""
+            option_description = option_schema.description
             if option_description:
                 description_label = QLabel(f"<small style='color: gray;'>{option_description}</small>")
                 description_label.setWordWrap(True)
@@ -318,29 +332,29 @@ class SettingsEditorDialog(QDialog):
         page_scroll_area.setWidget(page_content_widget)
         return page_scroll_area
 
-    def _get_val_from_config(self, section_name, option_name, option_schema):
+    def _get_val_from_config(self, section_name, option_name, option_schema: OptionSchema):
         """
         Get the saved value of an option from `self.config`, or fall back to its schema default.
 
         Args:
             section_name (str): Name of the config section / settings page.
             option_name (str): Name of the option being retrieved.
-            option_schema (dict): Schema dictionary for this option.
+            option_schema (OptionSchema): Schema definition for this option.
 
         Returns:
             Any: Saved value from `self.config`, or the schema default if not present.
         """
         if self.config.has_section(section_name) and self.config.has_option(section_name, option_name):
             return self.config.get(section_name, option_name)
-        return option_schema.get("default")
+        return option_schema.default
 
-    def _create_option_widget(self, option_type, option_schema, initial_value):
+    def _create_option_widget(self, option_type, option_schema: OptionSchema, initial_value):
         """
         Create and initialize the input widget for a schema option.
 
         Args:
             option_type (str): Option type (`"bool"`, `"int"`, `"choice"`, or `"str"`).
-            option_schema (dict): Schema dictionary for this option.
+            option_schema (OptionSchema): Schema definition for this option.
             initial_value (Any): Initial value to display in the created widget.
 
         Returns:
@@ -350,12 +364,10 @@ class SettingsEditorDialog(QDialog):
             option_widget = QCheckBox()
         elif option_type == "int":
             option_widget = NoScrollSpinBox()
-            min_val = option_schema.get("min", 0)  # Fallback to 0
-            max_val = option_schema.get("max", 99999)  # Fallback to 99999
-            option_widget.setRange(min_val, max_val)
+            option_widget.setRange(option_schema.min, option_schema.max)
         elif option_type == "choice":
             option_widget = QComboBox()
-            option_widget.addItems(option_schema.get("choices", []))  # Fallback to []
+            option_widget.addItems(list(option_schema.choices))
         else:  # option_type == "str"
             option_widget = QLineEdit()
 
@@ -363,24 +375,24 @@ class SettingsEditorDialog(QDialog):
         return option_widget
 
     @staticmethod
-    def _set_widget_value(option_type, option_schema, option_widget, target_value):
+    def _set_widget_value(option_type, option_schema: OptionSchema, option_widget, target_value):
         """
         Set the value of an option input widget.
 
         Args:
             option_type (str): Option type (`"bool"`, `"int"`, `"choice"`, or `"str"`).
-            option_schema (dict): Schema dictionary for this option.
+            option_schema (OptionSchema): Schema definition for this option.
             option_widget (QWidget): Input widget whose value will be updated.
             target_value (Any): Value to apply to `option_widget`.
         """
-        default_int = _parse_int(option_schema.get("default"), 0)
+        default_int = _parse_int(option_schema.default, 0)
 
         if option_type == "bool" and isinstance(option_widget, QCheckBox):
             option_widget.setChecked(_parse_bool(target_value))
         elif option_type == "int" and isinstance(option_widget, QSpinBox):
             option_widget.setValue(_parse_int(target_value, fallback=default_int))
         elif option_type == "choice" and isinstance(option_widget, QComboBox):
-            choices = option_schema.get("choices", [])  # Fallback to []
+            choices = option_schema.choices
             str_value = str(target_value) if target_value is not None else ""
             if str_value in choices:
                 option_widget.setCurrentText(str_value)
@@ -409,25 +421,39 @@ class SettingsEditorDialog(QDialog):
             return option_widget.text()
         return ""
 
-    def _find_option_def(self, section_name, option_name):
+    def _find_option_def(self, section_name, option_name) -> OptionSchema:
         """
-        Look up an option definition dictionary in top-level or nested vehicle sections.
+        Look up an option definition in a settings page or vehicle type schema.
 
         Args:
             section_name (str): Name of the config section / settings page.
             option_name (str): Name of the option being searched for.
 
         Returns:
-            dict: Schema dictionary for the matching option, or `{}` if not found.
+            OptionSchema: Schema for the matching option, or an empty default schema.
         """
-        for schema_section_name, schema_section_def in CONFIG_SCHEMA.items():
-            if schema_section_name == section_name and "options" in schema_section_def:
-                return schema_section_def["options"].get(option_name, {})
-            vehicle_types = schema_section_def.get("vehicle_types", {})  # Fallback to {}
-            for vehicle_type_key, vehicle_type_def in vehicle_types.items():
-                if vehicle_type_key == section_name and "options" in vehicle_type_def:
-                    return vehicle_type_def["options"].get(option_name, {})
-        return {}
+        for section_field in fields(CONFIG_SCHEMA):
+            schema_section_name = section_field.name
+            schema_section_def = getattr(CONFIG_SCHEMA, schema_section_name)
+            if schema_section_name == section_name and isinstance(schema_section_def, SettingsPageSchema):
+                return getattr(schema_section_def.options, option_name, OptionSchema())
+            if isinstance(schema_section_def, VehicleDynamicMapSchema):
+                for vehicle_type_def in schema_section_def.vehicle_types:
+                    if vehicle_type_def.key == section_name:
+                        return getattr(vehicle_type_def.options, option_name, OptionSchema())
+        return OptionSchema()
+
+    def _get_vehicle_map_schema(self, section_name) -> VehicleDynamicMapSchema:
+        section_schema = self._table_schemas[section_name]
+        if not isinstance(section_schema, VehicleDynamicMapSchema):
+            raise TypeError(f"Expected a vehicle map schema for section: {section_name}")
+        return section_schema
+
+    def _get_dynamic_map_schema(self, section_name) -> DynamicMapSchema:
+        section_schema = self._table_schemas[section_name]
+        if not isinstance(section_schema, DynamicMapSchema):
+            raise TypeError(f"Expected a dynamic map schema for section: {section_name}")
+        return section_schema
 
     # ------------------------------------------------------------------
     # DYNAMIC TABLE SETTINGS PAGES
@@ -447,13 +473,12 @@ class SettingsEditorDialog(QDialog):
             vertical_header.hide()
             vertical_header.setDefaultSectionSize(24)
 
-    def _build_table_shell(self, section_name, section_schema, column_headers, on_add_clicked, on_remove_clicked):
+    def _build_table_shell(self, section_schema, column_headers, on_add_clicked, on_remove_clicked):
         """
         Create the common scroll container, heading/description, action buttons, and table widget.
 
         Args:
-            section_name (str): Name of the schema section represented by the table.
-            section_schema (dict): Schema definition dictionary for the table section.
+            section_schema (DynamicMapSchema | VehicleDynamicMapSchema): Schema definition for the table section.
             column_headers (list[str]): Header labels for each table column.
             on_add_clicked (Callable): Callback connected to the "Add Entry" button.
             on_remove_clicked (Callable): Callback connected to the "Remove Selected" button.
@@ -470,11 +495,11 @@ class SettingsEditorDialog(QDialog):
         table_page_layout.setContentsMargins(8, 8, 8, 8)
         table_page_layout.setSpacing(6)
 
-        section_label = section_schema.get("label", section_name)  # Fallback to section_name
+        section_label = section_schema.label
         heading_label = QLabel(f"<h2 style='margin-top: 0; margin-bottom: 0;'>{section_label}</h2>")
         table_page_layout.addWidget(heading_label)
 
-        section_description = section_schema.get("description", "")  # Fallback to ""
+        section_description = section_schema.description
         if section_description:
             description_label = QLabel(f"<small style='color: gray;'>{section_description}</small>")
             description_label.setWordWrap(True)
@@ -517,19 +542,19 @@ class SettingsEditorDialog(QDialog):
         table_item.setFlags(table_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
         return table_item
 
-    def create_vehicle_dynamic_map_page(self, section_name, section_schema):
+    def create_vehicle_dynamic_map_page(self, section_name, section_schema: VehicleDynamicMapSchema):
         """
         Create a table page for editing numbered vehicles across `<vehicle_type>.vehicles` INI sections.
 
         Args:
             section_name (str): Name of the vehicle dynamic map section in the schema.
-            section_schema (dict): Schema definition dictionary for this vehicle section.
+            section_schema (VehicleDynamicMapSchema): Schema definition for this vehicle section.
 
         Returns:
             QScrollArea: Scrollable widget containing the vehicle configuration table.
         """
-        vehicle_types = section_schema.get("vehicle_types", {})  # Fallback to {}
-        finite_max_keys = [type_schema.get("max_key") for type_schema in vehicle_types.values() if type_schema.get("max_key") is not None]
+        vehicle_types = section_schema.vehicle_types
+        finite_max_keys = [vehicle_type.max_key for vehicle_type in vehicle_types if vehicle_type.max_key is not None]
         max_vehicle_rows = max(finite_max_keys) if (vehicle_types and len(finite_max_keys) == len(vehicle_types)) else None
 
         table_state = {}
@@ -563,7 +588,6 @@ class SettingsEditorDialog(QDialog):
                     vehicle_table.selectRow(min(selected_row, vehicle_table.rowCount() - 1))
 
         page_scroll_area, vehicle_table = self._build_table_shell(
-            section_name,
             section_schema,
             column_headers=["Number", "Name", "Type"],
             on_add_clicked=add_vehicle_row,
@@ -587,22 +611,23 @@ class SettingsEditorDialog(QDialog):
         self.widgets_map[section_name] = ("vehicle_dynamic_map", vehicle_table)
         return page_scroll_area
 
-    def _populate_vehicle_dynamic_map_table(self, vehicle_table, section_schema):
+    def _populate_vehicle_dynamic_map_table(self, vehicle_table, section_schema: VehicleDynamicMapSchema):
         """
         Load numbered vehicle entries from `<source>.vehicles` sections into `vehicle_table`.
 
         Args:
             vehicle_table (QTableWidget): Target table widget to populate.
-            section_schema (dict): Schema definition dictionary for the vehicle section.
+            section_schema (VehicleDynamicMapSchema): Schema definition for the vehicle section.
 
         Returns:
             Callable: Function (`refresh_rows`) that updates row numbers and allowed vehicle types.
         """
-        vehicle_types = section_schema.get("vehicle_types", {})  # Fallback to {}
-        label_to_type_key = {type_schema.get("label", type_key): type_key for type_key, type_schema in vehicle_types.items()}
-        type_key_to_label = {type_key: type_schema.get("label", type_key) for type_key, type_schema in vehicle_types.items()}
-        all_type_labels = list(label_to_type_key.keys())
-        default_type_label = type_key_to_label.get(next(iter(vehicle_types.keys())), "") if vehicle_types else ""
+        vehicle_types = section_schema.vehicle_types
+        label_to_type_key = {vehicle_type.label: vehicle_type.key for vehicle_type in vehicle_types}
+        type_key_to_label = {vehicle_type.key: vehicle_type.label for vehicle_type in vehicle_types}
+        vehicle_types_by_key = {vehicle_type.key: vehicle_type for vehicle_type in vehicle_types}
+        all_type_labels = list(label_to_type_key)
+        default_type_label = vehicle_types[0].label if vehicle_types else ""
 
         vehicles_by_number = {}
         for type_key, expected_label in type_key_to_label.items():
@@ -633,7 +658,9 @@ class SettingsEditorDialog(QDialog):
                 previous_type = type_combo_box.currentText()
                 allowed_labels = []
                 for type_label in all_type_labels:
-                    max_key = vehicle_types[label_to_type_key[type_label]].get("max_key")
+                    vehicle_type_key = label_to_type_key[type_label]
+                    vehicle_type = vehicle_types_by_key[vehicle_type_key]
+                    max_key = vehicle_type.max_key
                     if max_key is None or (row_idx + 1) <= max_key:
                         allowed_labels.append(type_label)
 
@@ -659,18 +686,18 @@ class SettingsEditorDialog(QDialog):
 
         return refresh_rows
 
-    def create_dynamic_map_page(self, section_name, section_schema):
+    def create_dynamic_map_page(self, section_name, section_schema: DynamicMapSchema):
         """
         Create a key/value table page for dynamic map sections such as `video_streams`.
 
         Args:
             section_name (str): Name of the dynamic map section in the schema.
-            section_schema (dict): Schema definition dictionary for this map section.
+            section_schema (DynamicMapSchema): Schema definition for this map section.
 
         Returns:
             QScrollArea: Scrollable widget containing the key/value table.
         """
-        key_range = section_schema.get("key_range")
+        key_range = section_schema.key_range
         table_state = {}
 
         def add_map_row():
@@ -721,7 +748,6 @@ class SettingsEditorDialog(QDialog):
                     map_table.selectRow(min(selected_row, map_table.rowCount() - 1))
 
         page_scroll_area, map_table = self._build_table_shell(
-            section_name,
             section_schema,
             column_headers=["Key", "Value"],
             on_add_clicked=add_map_row,
@@ -742,17 +768,17 @@ class SettingsEditorDialog(QDialog):
         self.widgets_map[section_name] = ("dynamic_map", map_table)
         return page_scroll_area
 
-    def _populate_dynamic_map_table(self, map_table, section_name, section_schema):
+    def _populate_dynamic_map_table(self, map_table, section_name, section_schema: DynamicMapSchema):
         """
         Populate `map_table` with key/value pairs from `section_name` in `self.config`.
 
         Args:
             map_table (QTableWidget): Target key/value table widget.
             section_name (str): INI and schema section name to read entries from.
-            section_schema (dict): Schema definition dictionary for the section.
+            section_schema (DynamicMapSchema): Schema definition for the section.
         """
         rows_data = list(self.config.items(section_name)) if self.config.has_section(section_name) else []
-        has_key_range = "key_range" in section_schema
+        has_key_range = section_schema.key_range is not None
 
         map_table.setRowCount(len(rows_data))
         for row_idx, (key_str, value_str) in enumerate(rows_data):
@@ -770,11 +796,12 @@ class SettingsEditorDialog(QDialog):
         """
         for widget_key, (config_section_type, target_widget) in self.widgets_map.items():
             if config_section_type == "vehicle_dynamic_map" and isinstance(target_widget, QTableWidget):
-                section_schema = self._table_schemas.get(widget_key, {})  # Fallback to {}
-                vehicle_types = section_schema.get("vehicle_types", {})  # Fallback to {}
-                label_to_type_key = {type_schema.get("label", type_key): type_key for type_key, type_schema in vehicle_types.items()}
+                section_schema = self._get_vehicle_map_schema(widget_key)
+                vehicle_types = section_schema.vehicle_types
+                label_to_type_key = {vehicle_type.label: vehicle_type.key for vehicle_type in vehicle_types}
 
-                for type_key in vehicle_types:
+                for vehicle_type in vehicle_types:
+                    type_key = vehicle_type.key
                     ini_section = f"{type_key}.vehicles"
                     if self.config.has_section(ini_section):
                         self.config.remove_section(ini_section)
@@ -823,10 +850,10 @@ class SettingsEditorDialog(QDialog):
         """
         for widget_key, (config_section_type, target_widget) in self.widgets_map.items():
             if config_section_type == "vehicle_dynamic_map" and isinstance(target_widget, QTableWidget):
-                self._populate_vehicle_dynamic_map_table(target_widget, self._table_schemas.get(widget_key, {}))
+                self._populate_vehicle_dynamic_map_table(target_widget, self._get_vehicle_map_schema(widget_key))
                 self._hide_vertical_header(target_widget)
             elif config_section_type == "dynamic_map" and isinstance(target_widget, QTableWidget):
-                self._populate_dynamic_map_table(target_widget, widget_key, self._table_schemas.get(widget_key, {}))
+                self._populate_dynamic_map_table(target_widget, widget_key, self._get_dynamic_map_schema(widget_key))
                 self._hide_vertical_header(target_widget)
             else:
                 section_name, option_name = widget_key
@@ -840,9 +867,9 @@ class SettingsEditorDialog(QDialog):
         """
         for widget_key, (config_section_type, target_widget) in self.widgets_map.items():
             if config_section_type == "vehicle_dynamic_map" and isinstance(target_widget, QTableWidget):
-                vehicle_types = self._table_schemas.get(widget_key, {}).get("vehicle_types", {})  # Fallback to {}
-                type_key_to_label = {type_key: type_schema.get("label", type_key) for type_key, type_schema in vehicle_types.items()}
-                default_type_label = type_key_to_label.get(next(iter(vehicle_types.keys())), "") if vehicle_types else ""
+                vehicle_types = self._get_vehicle_map_schema(widget_key).vehicle_types
+                type_key_to_label = {vehicle_type.key: vehicle_type.label for vehicle_type in vehicle_types}
+                default_type_label = vehicle_types[0].label if vehicle_types else ""
 
                 target_widget.setRowCount(1)
                 target_widget.setItem(0, 0, self._make_readonly_item("1"))
@@ -856,8 +883,8 @@ class SettingsEditorDialog(QDialog):
                 self._hide_vertical_header(target_widget)
 
             elif config_section_type == "dynamic_map" and isinstance(target_widget, QTableWidget):
-                section_schema = self._table_schemas.get(widget_key, {})  # Fallback to {}
-                has_key_range = "key_range" in section_schema
+                section_schema = self._get_dynamic_map_schema(widget_key)
+                has_key_range = section_schema.key_range is not None
                 target_widget.setRowCount(1)
                 key_item = self._make_readonly_item("1") if has_key_range else QTableWidgetItem("")
                 target_widget.setItem(0, 0, key_item)
@@ -871,7 +898,7 @@ class SettingsEditorDialog(QDialog):
                     config_section_type,
                     option_contents,
                     target_widget,
-                    option_contents.get("default"),
+                    option_contents.default,
                 )
 
     def _save_config_to_path(self, file_path):

@@ -5,15 +5,60 @@ import logging
 import os
 import sys
 import threading
+from dataclasses import dataclass, field
 
 import colorlog
 from aiohttp import web
 from PyQt6.QtWidgets import QApplication
 
 from server.go2rtc import Go2RTC
-from server.gui.main_gui import MultiRokGUI
 from server.manager import PlayManager
 from server.web import init_webserver
+from settings_schema import OptionFields, OptionSchema, SettingsPageSchema
+
+
+@dataclass(frozen=True)
+class LoggingSettings(OptionFields):
+    """Settings for application, aiohttp, and go2rtc logging."""
+
+    main: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="choice",
+            choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
+            default="WARNING",
+            label="Main Logging Level",
+            description="Verbosity of the main application logging messages.",
+        )
+    )
+    aiohttp: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="choice",
+            choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
+            default="ERROR",
+            label="AIOHTTP Logging Level",
+            description="Verbosity of aiohttp server logging messages.",
+        )
+    )
+    go2rtc: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="choice",
+            choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
+            default="ERROR",
+            label="go2rtc Logging Level",
+            description="Verbosity of go2rtc application logging messsages.",
+        )
+    )
+    file: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="bool",
+            default=False,
+            label="Enable Log File",
+            description="The server will save all logs to a file when selected.",
+        )
+    )
+
+
+LOGGING_SCHEMA = SettingsPageSchema(label="Logging", options=LoggingSettings())
 
 version_string = "MultiRok (dev)"
 
@@ -110,6 +155,8 @@ if __name__ == "__main__":
 
     # Start PyQt Application on the main thread
     try:
+        from server.gui.main_gui import MultiRokGUI
+
         app = QApplication(sys.argv)
         gui = MultiRokGUI(play_manager, go2rtc, bundle_dir, config_file, listen_port)
         logging.getLogger().addHandler(gui.log_handler)

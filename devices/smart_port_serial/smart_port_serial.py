@@ -1,10 +1,33 @@
 import threading
 import time
+from dataclasses import dataclass, field
 
 import serial
 import serial.tools.list_ports
 
 from devices.vehicle import Vehicle
+from settings_schema import OptionFields, OptionSchema, VehicleTypeSchema
+
+
+@dataclass(frozen=True)
+class SmartPortSerialSettings(OptionFields):
+    """Options for connecting to a Smart Port Serial device."""
+
+    serial_port: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            default="auto",
+            label="Serial Port",
+            description="COM port, device path, or 'auto' for automatic port detection.",
+        )
+    )
+    enable_wifi: OptionSchema = field(
+        default_factory=lambda: OptionSchema(
+            type="bool",
+            default=False,
+            label="Enable WiFi",
+            description="WiFi/webserver remain on when selected (for applicable device types).",
+        )
+    )
 
 
 class SmartPortSerial(Vehicle):
@@ -15,6 +38,12 @@ class SmartPortSerial(Vehicle):
     """
 
     type = "smart_port_serial"
+    settings_schema = VehicleTypeSchema(
+        key=type,
+        label="Smart Port Serial",
+        max_key=15,
+        options=SmartPortSerialSettings(),
+    )
     serial = None
     _receive_thread = None
 

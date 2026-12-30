@@ -1,12 +1,20 @@
 import os
 import platform
 import re
-import time
 import subprocess
-import requests
-import yaml
+import time
 from urllib import parse
 
+import requests
+import yaml
+
+from settings_schema import DynamicMapSchema
+
+VIDEO_STREAMS_SCHEMA = DynamicMapSchema(
+    label="Video Streams",
+    key_range=(1, 20),
+    description="Available go2rtc stream names and URLs.",
+)
 
 class Go2RTC:
     """
