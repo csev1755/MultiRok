@@ -23,31 +23,27 @@ class PlayManager:
         """
         self.logger = logger
         self.config = config
-        self.allow_share = self.config["webserver"].getboolean("allow_share")
+        self.allow_share = self.config["webserver"]["allow_share"]
 
-        self.max_player_count = self.config.getint("webserver", "max_players")
+        self.max_player_count = self.config["webserver"]["max_players"]
         self.players = [Player(player_id) for player_id in range(self.max_player_count)]
         self.vehicles = []
         self.vehicle_count = 0
 
         vehicles_by_id = {}
-        for section in config.sections():
-            if section.endswith(".vehicles"):
-                device_name = section.replace(".vehicles", "")
-                device_config = config[device_name]
-
-                for vehicle_id, vehicle_name in config[section].items():
-                    vehicle_id = int(vehicle_id)
-                    if vehicle_id in vehicles_by_id:
-                        raise ValueError(f"Duplicate vehicle ID: {vehicle_id}")
-                    vehicles_by_id[vehicle_id] = Vehicle.configure(
-                        play_manager=self,
-                        type=device_name,
-                        config=device_config,
-                        id=vehicle_id,
-                        name=vehicle_name,
-                        logger=self.logger,
-                    )
+        for device_name, device_config in config["vehicle_types"].items():
+            for vehicle_id, vehicle_name in device_config["vehicles"].items():
+                vehicle_id = int(vehicle_id)
+                if vehicle_id in vehicles_by_id:
+                    raise ValueError(f"Duplicate vehicle ID: {vehicle_id}")
+                vehicles_by_id[vehicle_id] = Vehicle.configure(
+                    play_manager=self,
+                    type=device_name,
+                    config=device_config["options"],
+                    id=vehicle_id,
+                    name=vehicle_name,
+                    logger=self.logger,
+                )
 
         vehicle_ids = sorted(vehicles_by_id)
         if vehicle_ids != list(range(1, len(vehicle_ids) + 1)):
@@ -179,7 +175,7 @@ class PlayManager:
         if (
             player.active
             and player.selected_vehicle
-            and time.time() - player.last_activity > self.config.getint("webserver", "player_timeout")
+            and time.time() - player.last_activity > self.config["webserver"]["player_timeout"]
         ):
             old_vehicle = player.selected_vehicle
             player.selected_vehicle = None

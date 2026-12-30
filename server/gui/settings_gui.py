@@ -1,4 +1,4 @@
-import configparser
+import json
 import os
 from dataclasses import fields
 
@@ -27,17 +27,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from devices import VEHICLE_TYPES_SCHEMA
-from MultiRok import LOGGING_SCHEMA
-from server.go2rtc import VIDEO_STREAMS_SCHEMA
-from server.web import WEB_SERVER_SCHEMA
-from settings_schema import DynamicMapSchema, OptionSchema, SettingsPageSchema, SettingsSchema, VehicleDynamicMapSchema, VehicleTypeSchema
-
-CONFIG_SCHEMA = SettingsSchema(
-    webserver=WEB_SERVER_SCHEMA,
-    logging=LOGGING_SCHEMA,
-    video_streams=VIDEO_STREAMS_SCHEMA,
-    vehicle_types=VEHICLE_TYPES_SCHEMA,
+from MultiRok import CONFIG_SCHEMA
+from server.settings import (
+    DynamicMapSchema,
+    OptionSchema,
+    SettingsPageSchema,
+    VehicleDynamicMapSchema,
+    VehicleTypeSchema,
+    create_default_config,
 )
 
 
@@ -99,13 +96,13 @@ class SettingsEditorDialog(QDialog):
     Attributes:
         config_file (str): Path to config file used by __main__.
         parent (QWidget | None): Parent QWidget that opened the dialog.
-        config (ConfigParser): Loaded configuration parser instance.
+        config (dict): Loaded JSON configuration.
         widgets_map (dict): Maps schema section keys or `(section, option)` tuples to `(config_section_type, widget_or_table)`.
-        _table_schemas (dict): Stores dynamic table schema objects by INI section name.
+        _table_schemas (dict): Stores dynamic table schema objects by JSON property name.
         restart_requested (bool): Flag checked by the parent widget after closing to see if a restart is needed.
     """
 
-    def __init__(self, config_file="settings.ini", parent=None):
+    def __init__(self, config_file="settings.json", parent=None):
         """
         Initialize the settings editor dialog.
 
@@ -115,7 +112,7 @@ class SettingsEditorDialog(QDialog):
         """
         super().__init__(parent)
         self.config_file = config_file
-        self.config = self._load_config_parser(config_file)
+        self.config = self._load_config(config_file)
 
         self.widgets_map = {}
         self._table_schemas: dict[str, DynamicMapSchema | VehicleDynamicMapSchema] = {}
@@ -128,21 +125,20 @@ class SettingsEditorDialog(QDialog):
         self._populate_ui()
 
     @staticmethod
-    def _load_config_parser(config_path):
+    def _load_config(config_path):
         """
-        Create a ConfigParser and load it from the target path.
+        Load JSON configuration from the target path or create schema defaults.
 
         Args:
             config_path (str): System path to the configuration file.
 
         Returns:
-            ConfigParser: ConfigParser object loaded from the target path.
+            dict: Configuration loaded from the target path.
         """
-        config_parser = configparser.ConfigParser()
-        config_parser.optionxform = lambda option_str: option_str
         if config_path and os.path.exists(config_path):
-            config_parser.read(config_path)
-        return config_parser
+            with open(config_path, encoding="utf-8") as config_file:
+                return json.load(config_file)
+        return create_default_config(CONFIG_SCHEMA)
 
     def _on_tree_item_changed(self, current_item, _previous_item):
         """
@@ -332,6 +328,11 @@ class SettingsEditorDialog(QDialog):
         page_scroll_area.setWidget(page_content_widget)
         return page_scroll_area
 
+    def _get_options_for_section(self, section_name):
+        if section_name in ("webserver", "logging"):
+            return self.config.get(section_name, {})
+        return self.config.get("vehicle_types", {}).get(section_name, {}).get("options", {})
+
     def _get_val_from_config(self, section_name, option_name, option_schema: OptionSchema):
         """
         Get the saved value of an option from `self.config`, or fall back to its schema default.
@@ -344,9 +345,7 @@ class SettingsEditorDialog(QDialog):
         Returns:
             Any: Saved value from `self.config`, or the schema default if not present.
         """
-        if self.config.has_section(section_name) and self.config.has_option(section_name, option_name):
-            return self.config.get(section_name, option_name)
-        return option_schema.default
+        return self._get_options_for_section(section_name).get(option_name, option_schema.default)
 
     def _create_option_widget(self, option_type, option_schema: OptionSchema, initial_value):
         """
@@ -409,12 +408,12 @@ class SettingsEditorDialog(QDialog):
             option_widget (QWidget): Input widget to read from.
 
         Returns:
-            str: String representation of the widget's current value.
+            bool | int | str: JSON-compatible widget value.
         """
         if option_type == "bool" and isinstance(option_widget, QCheckBox):
-            return str(option_widget.isChecked()).lower()
+            return option_widget.isChecked()
         if option_type == "int" and isinstance(option_widget, QSpinBox):
-            return str(option_widget.value())
+            return option_widget.value()
         if option_type == "choice" and isinstance(option_widget, QComboBox):
             return option_widget.currentText()
         if isinstance(option_widget, QLineEdit):  # option_type == "str"
@@ -544,7 +543,7 @@ class SettingsEditorDialog(QDialog):
 
     def create_vehicle_dynamic_map_page(self, section_name, section_schema: VehicleDynamicMapSchema):
         """
-        Create a table page for editing numbered vehicles across `<vehicle_type>.vehicles` INI sections.
+        Create a table page for editing numbered vehicles under each vehicle type.
 
         Args:
             section_name (str): Name of the vehicle dynamic map section in the schema.
@@ -613,7 +612,7 @@ class SettingsEditorDialog(QDialog):
 
     def _populate_vehicle_dynamic_map_table(self, vehicle_table, section_schema: VehicleDynamicMapSchema):
         """
-        Load numbered vehicle entries from `<source>.vehicles` sections into `vehicle_table`.
+        Load numbered vehicle entries from each vehicle type into `vehicle_table`.
 
         Args:
             vehicle_table (QTableWidget): Target table widget to populate.
@@ -631,13 +630,12 @@ class SettingsEditorDialog(QDialog):
 
         vehicles_by_number = {}
         for type_key, expected_label in type_key_to_label.items():
-            ini_section = f"{type_key}.vehicles"
-            if self.config.has_section(ini_section):
-                for key_str, vehicle_name in self.config.items(ini_section):
-                    try:
-                        vehicles_by_number[int(key_str)] = (vehicle_name, expected_label)
-                    except ValueError:
-                        continue
+            device_config = self.config.get("vehicle_types", {}).get(type_key, {})
+            for key_str, vehicle_name in device_config.get("vehicles", {}).items():
+                try:
+                    vehicles_by_number[int(key_str)] = (vehicle_name, expected_label)
+                except ValueError:
+                    continue
 
         # Vehicle numbers start at 1 and run consecutively up to the highest configured ID
         total_rows = max(max(vehicles_by_number.keys(), default=0), 1)
@@ -774,10 +772,10 @@ class SettingsEditorDialog(QDialog):
 
         Args:
             map_table (QTableWidget): Target key/value table widget.
-            section_name (str): INI and schema section name to read entries from.
+            section_name (str): JSON object and schema name to read entries from.
             section_schema (DynamicMapSchema): Schema definition for the section.
         """
-        rows_data = list(self.config.items(section_name)) if self.config.has_section(section_name) else []
+        rows_data = list(self.config.get(section_name, {}).items())
         has_key_range = section_schema.key_range is not None
 
         map_table.setRowCount(len(rows_data))
@@ -800,12 +798,10 @@ class SettingsEditorDialog(QDialog):
                 vehicle_types = section_schema.vehicle_types
                 label_to_type_key = {vehicle_type.label: vehicle_type.key for vehicle_type in vehicle_types}
 
+                vehicle_config = self.config.setdefault("vehicle_types", {})
                 for vehicle_type in vehicle_types:
                     type_key = vehicle_type.key
-                    ini_section = f"{type_key}.vehicles"
-                    if self.config.has_section(ini_section):
-                        self.config.remove_section(ini_section)
-                    self.config.add_section(ini_section)
+                    vehicle_config.setdefault(type_key, {"options": {}, "vehicles": {}})["vehicles"] = {}
 
                 for row_idx in range(target_widget.rowCount()):
                     vehicle_number_item = target_widget.item(row_idx, 0)
@@ -814,35 +810,35 @@ class SettingsEditorDialog(QDialog):
                     if not (vehicle_number_item and vehicle_name_item):
                         continue
 
+                    vehicle_name = vehicle_name_item.text().strip()
+                    if not vehicle_name:
+                        continue
+
                     type_key = label_to_type_key.get(type_combo_box.currentText()) if isinstance(type_combo_box, QComboBox) else None
                     if type_key:
-                        self.config.set(
-                            f"{type_key}.vehicles",
-                            vehicle_number_item.text().strip(),
-                            vehicle_name_item.text().strip(),
-                        )
+                        vehicle_config[type_key]["vehicles"][vehicle_number_item.text().strip()] = vehicle_name
 
             elif config_section_type == "dynamic_map" and isinstance(target_widget, QTableWidget):
                 section_name = widget_key
-                if self.config.has_section(section_name):
-                    self.config.remove_section(section_name)
-                self.config.add_section(section_name)
+                self.config[section_name] = {}
 
                 for row_idx in range(target_widget.rowCount()):
                     key_item = target_widget.item(row_idx, 0)
                     value_item = target_widget.item(row_idx, 1)
                     if key_item and key_item.text().strip():
-                        self.config.set(
-                            section_name,
-                            key_item.text().strip(),
-                            value_item.text().strip() if value_item else "",
-                        )
+                        self.config[section_name][key_item.text().strip()] = value_item.text().strip() if value_item else ""
 
             else:
                 section_name, option_name = widget_key
-                if not self.config.has_section(section_name):
-                    self.config.add_section(section_name)
-                self.config.set(section_name, option_name, self._get_widget_value(config_section_type, target_widget))
+                if section_name in ("webserver", "logging"):
+                    options = self.config.setdefault(section_name, {})
+                else:
+                    options = (
+                        self.config.setdefault("vehicle_types", {})
+                        .setdefault(section_name, {"options": {}, "vehicles": {}})
+                        .setdefault("options", {})
+                    )
+                options[option_name] = self._get_widget_value(config_section_type, target_widget)
 
     def _refresh_ui_from_config(self):
         """
@@ -865,56 +861,24 @@ class SettingsEditorDialog(QDialog):
         """
         Reset all UI widgets and tables to their schema default values without writing to disk.
         """
-        for widget_key, (config_section_type, target_widget) in self.widgets_map.items():
-            if config_section_type == "vehicle_dynamic_map" and isinstance(target_widget, QTableWidget):
-                vehicle_types = self._get_vehicle_map_schema(widget_key).vehicle_types
-                type_key_to_label = {vehicle_type.key: vehicle_type.label for vehicle_type in vehicle_types}
-                default_type_label = vehicle_types[0].label if vehicle_types else ""
-
-                target_widget.setRowCount(1)
-                target_widget.setItem(0, 0, self._make_readonly_item("1"))
-                target_widget.setItem(0, 1, QTableWidgetItem(""))
-
-                type_combo_box = QComboBox()
-                type_combo_box.addItems(list(type_key_to_label.values()))
-                if default_type_label and type_combo_box.findText(default_type_label) != -1:
-                    type_combo_box.setCurrentText(default_type_label)
-                target_widget.setCellWidget(0, 2, type_combo_box)
-                self._hide_vertical_header(target_widget)
-
-            elif config_section_type == "dynamic_map" and isinstance(target_widget, QTableWidget):
-                section_schema = self._get_dynamic_map_schema(widget_key)
-                has_key_range = section_schema.key_range is not None
-                target_widget.setRowCount(1)
-                key_item = self._make_readonly_item("1") if has_key_range else QTableWidgetItem("")
-                target_widget.setItem(0, 0, key_item)
-                target_widget.setItem(0, 1, QTableWidgetItem(""))
-                self._hide_vertical_header(target_widget)
-
-            else:
-                section_name, option_name = widget_key
-                option_contents = self._find_option_def(section_name, option_name)
-                self._set_widget_value(
-                    config_section_type,
-                    option_contents,
-                    target_widget,
-                    option_contents.default,
-                )
+        self.config = create_default_config(CONFIG_SCHEMA)
+        self._refresh_ui_from_config()
 
     def _save_config_to_path(self, file_path):
         """
         Sync UI state into `self.config` and write the configuration to `file_path`.
 
         Args:
-            file_path (str): Destination file path for saving the INI configuration.
+            file_path (str): Destination file path for saving the JSON configuration.
 
         Returns:
             bool: `True` if saved successfully, otherwise `False`.
         """
         self._populate_config_from_ui()
         try:
-            with open(file_path, "w") as config_file:
-                self.config.write(config_file)
+            with open(file_path, "w", encoding="utf-8") as config_file:
+                json.dump(self.config, config_file, indent=4)
+                config_file.write("\n")
             return True
         except Exception as error:
             QMessageBox.critical(self, "Error", f"Failed to save configuration file:\n{error}")
@@ -939,13 +903,13 @@ class SettingsEditorDialog(QDialog):
 
     def on_export(self):
         """
-        Prompt the user for a destination path and export the current settings to an INI file.
+        Prompt the user for a destination path and export the current settings to a JSON file.
         """
         export_file_path, _ = QFileDialog.getSaveFileName(
             self,
             "Export Settings",
             self.config_file,
-            "INI Files (*.ini);;All Files (*)",
+            "JSON Files (*.json);;All Files (*)",
         )
         if not export_file_path:
             return
@@ -970,7 +934,7 @@ class SettingsEditorDialog(QDialog):
         if confirm_reply != QMessageBox.StandardButton.Yes:
             return
 
-        self.config = self._load_config_parser(self.config_file)
+        self.config = self._load_config(self.config_file)
         self._refresh_ui_from_config()
         QMessageBox.information(self, "Reloaded", "Settings reloaded from file successfully.")
 

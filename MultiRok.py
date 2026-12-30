@@ -1,6 +1,6 @@
 import argparse
-import configparser
 import datetime
+import json
 import logging
 import os
 import sys
@@ -11,10 +11,11 @@ import colorlog
 from aiohttp import web
 from PyQt6.QtWidgets import QApplication
 
-from server.go2rtc import Go2RTC
+from devices import VEHICLE_TYPES_SCHEMA
+from server.go2rtc import VIDEO_STREAMS_SCHEMA, Go2RTC
 from server.manager import PlayManager
-from server.web import init_webserver
-from settings_schema import OptionFields, OptionSchema, SettingsPageSchema
+from server.web import WEB_SERVER_SCHEMA, init_webserver
+from server.settings import OptionFields, OptionSchema, SettingsPageSchema, SettingsSchema, create_default_config
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,12 @@ class LoggingSettings(OptionFields):
 
 
 LOGGING_SCHEMA = SettingsPageSchema(label="Logging", options=LoggingSettings())
+CONFIG_SCHEMA = SettingsSchema(
+    webserver=WEB_SERVER_SCHEMA,
+    logging=LOGGING_SCHEMA,
+    video_streams=VIDEO_STREAMS_SCHEMA,
+    vehicle_types=VEHICLE_TYPES_SCHEMA,
+)
 
 version_string = "MultiRok (dev)"
 
@@ -71,8 +78,7 @@ else:
     bundle_dir = "."
 
 argparser = argparse.ArgumentParser()
-config = configparser.ConfigParser()
-config.optionxform = lambda optionstr: optionstr
+config = {}
 
 if __name__ == "__main__":
     argparser.add_argument(
@@ -80,16 +86,21 @@ if __name__ == "__main__":
         "--config",
         dest="config_file",
         help="Name of the config file",
-        default="settings.ini",
+        default="settings.json",
     )
     args = argparser.parse_args()
 
-    # Read config file
+    # Read the user's config, generating the default file on first run.
     config_file = os.path.join(app_dir, args.config_file)
-    if not os.path.exists(config_file):
-        input(f"Config file '{config_file}' not found, press Enter to quit ")
-        sys.exit(0)
-    config.read(config_file)
+    if os.path.exists(config_file):
+        with open(config_file, encoding="utf-8") as config_input:
+            config = json.load(config_input)
+    else:
+        config = create_default_config(CONFIG_SCHEMA)
+        with open(config_file, "w", encoding="utf-8") as config_output:
+            json.dump(config, config_output, indent=4)
+            config_output.write("\n")
+        print(f"Created default configuration file '{config_file}'")
 
     # Configure logging
     main_log_level = config["logging"]["main"]
@@ -110,7 +121,7 @@ if __name__ == "__main__":
     )
 
     handlers: list[logging.Handler] = [console_handler]
-    if config["logging"].getboolean("file"):
+    if config["logging"]["file"]:
         log_filename = f"MultiRok-{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.log"
         logfile_handler = logging.FileHandler(os.path.join(app_dir, log_filename))
         logfile_handler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(name)s - %(message)s"))
@@ -131,12 +142,12 @@ if __name__ == "__main__":
     # Start go2rtc if configured
     go2rtc = None
     go2rtc_log_level = config["logging"]["go2rtc"]
-    if config["webserver"].getboolean("enable_video"):
+    if config["webserver"]["enable_video"]:
         go2rtc = Go2RTC(bundle_dir, config, go2rtc_log_level, logger)
         go2rtc.start()
 
     # Start the webserver in a background thread
-    listen_port = config["webserver"].getint("listen_port") or 5001
+    listen_port = config["webserver"]["listen_port"] or 5001
 
     def start_webserver():
         try:

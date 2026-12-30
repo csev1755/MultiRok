@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
 from devices.vehicle import Vehicle
-from settings_schema import OptionFields, OptionSchema, VehicleTypeSchema
+from server.settings import OptionFields, OptionSchema, VehicleTypeSchema
 
 
 @dataclass(frozen=True)

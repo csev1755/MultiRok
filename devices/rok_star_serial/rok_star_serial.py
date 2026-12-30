@@ -6,7 +6,7 @@ import serial
 import serial.tools.list_ports
 
 from devices.vehicle import Vehicle
-from settings_schema import OptionFields, OptionSchema, VehicleTypeSchema
+from server.settings import OptionFields, OptionSchema, VehicleTypeSchema
 
 # TODO: Cleanup Thread Code
 # TODO: Auto Device Detection

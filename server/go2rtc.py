@@ -8,7 +8,7 @@ from urllib import parse
 import requests
 import yaml
 
-from settings_schema import DynamicMapSchema
+from .settings import DynamicMapSchema
 
 VIDEO_STREAMS_SCHEMA = DynamicMapSchema(
     label="Video Streams",
@@ -29,8 +29,8 @@ class Go2RTC:
         self.config = os.path.join(bundle_dir, "bin", "go2rtc.yaml")
         self.ffmpeg = os.path.join(bundle_dir, "bin", "ffmpeg.bin")
 
-        # Get video stream config from settings.ini
-        streams = {stream: device for stream, device in config.items("video_streams") if device}
+        # Get video stream config from the user's config file.
+        streams = {stream: device for stream, device in config["video_streams"].items() if device}
 
         # Construct go2rtc config
         self.go2rtc_config = {

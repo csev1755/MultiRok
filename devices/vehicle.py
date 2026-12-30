@@ -4,7 +4,7 @@ import builtins
 from abc import ABC, abstractmethod
 from typing import ClassVar
 
-from settings_schema import VehicleTypeSchema
+from server.settings import VehicleTypeSchema
 
 
 class Vehicle(ABC):

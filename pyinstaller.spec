@@ -5,7 +5,7 @@ a = Analysis(
     ['MultiRok.py'],
     pathex=[],
     binaries=[('bin', 'bin')],
-    datas=[('server', 'server'), ('settings.ini', '.')],
+    datas=[('server', 'server')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

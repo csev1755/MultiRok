@@ -8,7 +8,7 @@ import aiohttp_jinja2
 import jinja2
 from aiohttp import web
 
-from settings_schema import OptionFields, OptionSchema, SettingsPageSchema
+from .settings import OptionFields, OptionSchema, SettingsPageSchema
 
 
 @dataclass(frozen=True)
@@ -49,6 +49,7 @@ class WebServerSettings(OptionFields):
     )
     ws_timeout: OptionSchema = field(
         default_factory=lambda: OptionSchema(
+            type="int",
             default=240,
             min=1,
             max=3600,
@@ -105,7 +106,7 @@ WEB_SERVER_SCHEMA = SettingsPageSchema(
 def init_webserver(bundle_dir, config, play_manager, server_name):
     web_dir = os.path.join(bundle_dir, "server", "web")
 
-    max_player_name_length = config["webserver"].getint("max_player_name_length")
+    max_player_name_length = config["webserver"]["max_player_name_length"]
 
     app = web.Application()
     aiohttp_jinja2.setup(app, loader=jinja2.FileSystemLoader(web_dir))
@@ -122,14 +123,14 @@ def init_webserver(bundle_dir, config, play_manager, server_name):
         """
         stream_config = {
             stream: f"http://{request.host.split(':')[0]}:1984/stream.html?src={stream}"
-            for stream, device in config.items("video_streams")
+            for stream, device in config["video_streams"].items()
             if device
         }
         return {
-            "enable_video": config["webserver"].getboolean("enable_video"),
+            "enable_video": config["webserver"]["enable_video"],
             "video_streams": stream_config,
             "max_player_name_length": max_player_name_length,
-            "motd": config["webserver"]["motd"].strip('"'),
+            "motd": config["webserver"]["motd"],
             "ws_timeout": config["webserver"]["ws_timeout"],
         }
 

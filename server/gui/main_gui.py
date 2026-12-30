@@ -64,7 +64,7 @@ class MultiRokGUI(QMainWindow):
         play_manager (PlayManager): MultiRok server's PlayManager instance.
         go2rtc (Go2RTC | None): MultiRok server's Go2RTC process manager, if any.
         bundle_dir (str): Program root directory used to locate bundled assets such as `favicon.ico`.
-        config_file (str): Path to the INI configuration file used by `__main__`.
+        config_file (str): Path to the JSON configuration file used by `__main__`.
         listen_port (int): Web server port used by `__main__`.
         log_handler (GUILogHandler): Logging handler feeding log entries into the log tree.
         log_colors (dict[str, QColor]): Active severity-to-color mapping for log entries.
@@ -89,7 +89,7 @@ class MultiRokGUI(QMainWindow):
         "CRITICAL": QColor("#B00000"),
     }
 
-    def __init__(self, play_manager, go2rtc=None, bundle_dir=".", config_file="settings.ini", listen_port=5001):
+    def __init__(self, play_manager, go2rtc=None, bundle_dir=".", config_file="settings.json", listen_port=5001):
         """
         Initialize the main window, menus, status widgets, and polling timers.
 

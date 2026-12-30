@@ -6,7 +6,7 @@ import serial
 import serial.tools.list_ports
 
 from devices.vehicle import Vehicle
-from settings_schema import OptionFields, OptionSchema, VehicleTypeSchema
+from server.settings import OptionFields, OptionSchema, VehicleTypeSchema
 
 
 @dataclass(frozen=True)
@@ -98,7 +98,7 @@ class SmartPortSerial(Vehicle):
                 253,
                 int(self.play_manager.allow_share),
                 int(sum(1 for v in self.play_manager.vehicles if v.type == self.type) > 8),
-                int(self.config.getboolean("enable_wifi")),
+                int(self.config["enable_wifi"]),
                 0,  # Reserved for future use.
                 255,
             ]
