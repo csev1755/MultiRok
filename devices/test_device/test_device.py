@@ -10,7 +10,7 @@ class TestDeviceSettings(OptionFields):
 
     test_option: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="bool",
+            value_type=bool,
             default=False,
             label="Test Option",
             description="Does absolutely nothing.",

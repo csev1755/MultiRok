@@ -22,7 +22,7 @@ class SmartPortSerialSettings(OptionFields):
     )
     enable_wifi: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="bool",
+            value_type=bool,
             default=False,
             label="Enable WiFi",
             description="WiFi/webserver remain on when selected (for applicable device types).",

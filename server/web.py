@@ -24,7 +24,7 @@ class WebServerSettings(OptionFields):
     )
     listen_port: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="int",
+            value_type=int,
             default=5001,
             min=1,
             max=65535,
@@ -34,7 +34,7 @@ class WebServerSettings(OptionFields):
     )
     enable_video: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="bool",
+            value_type=bool,
             default=False,
             label="Enable Video",
             description="Enables video streaming using go2rtc when enabled.",
@@ -49,7 +49,7 @@ class WebServerSettings(OptionFields):
     )
     ws_timeout: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="int",
+            value_type=int,
             default=240,
             min=1,
             max=3600,
@@ -59,7 +59,7 @@ class WebServerSettings(OptionFields):
     )
     player_timeout: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="int",
+            value_type=int,
             default=30,
             min=1,
             max=600,
@@ -69,7 +69,7 @@ class WebServerSettings(OptionFields):
     )
     max_players: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="int",
+            value_type=int,
             default=12,
             min=1,
             max=100,
@@ -79,7 +79,7 @@ class WebServerSettings(OptionFields):
     )
     max_player_name_length: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="int",
+            value_type=int,
             default=20,
             min=1,
             max=100,
@@ -89,7 +89,7 @@ class WebServerSettings(OptionFields):
     )
     allow_share: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="bool",
+            value_type=bool,
             default=False,
             label="Allow Share",
             description="Allows players to share vehicles when selected.",

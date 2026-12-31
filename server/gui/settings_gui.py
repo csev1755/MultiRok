@@ -1,6 +1,7 @@
 import json
 import os
 from dataclasses import fields
+from typing import Any
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -34,44 +35,7 @@ from server.settings import (
     SettingsPageSchema,
     VehicleDynamicMapSchema,
     VehicleTypeSchema,
-    create_default_config,
 )
-
-
-def _parse_bool(raw_value):
-    """
-    Safely convert schema values into a boolean.
-
-    Args:
-        raw_value (Any): The value to be parsed.
-
-    Returns:
-        bool: Output boolean from conversion.
-    """
-    if isinstance(raw_value, bool):
-        return raw_value
-    if isinstance(raw_value, str):
-        return raw_value.strip().lower() in frozenset({"true", "1", "yes", "on"})
-    return bool(raw_value)
-
-
-def _parse_int(raw_value, fallback=0):
-    """
-    Safely convert schema values into an integer.
-
-    Args:
-        raw_value (Any): The value to be parsed.
-        fallback (int): Default integer returned if parsing fails or `raw_value` is `None`.
-
-    Returns:
-        int: Output integer from conversion, or `fallback` if invalid.
-    """
-    if raw_value is None:
-        return fallback
-    try:
-        return int(raw_value)
-    except ValueError, TypeError:
-        return fallback
 
 
 class NoScrollSpinBox(QSpinBox):
@@ -97,8 +61,7 @@ class SettingsEditorDialog(QDialog):
         config_file (str): Path to config file used by __main__.
         parent (QWidget | None): Parent QWidget that opened the dialog.
         config (dict): Loaded JSON configuration.
-        widgets_map (dict): Maps schema section keys or `(section, option)` tuples to `(config_section_type, widget_or_table)`.
-        _table_schemas (dict): Stores dynamic table schema objects by JSON property name.
+        widgets_map (dict): Maps `(section, option)` tuples or section keys to their widgets.
         restart_requested (bool): Flag checked by the parent widget after closing to see if a restart is needed.
     """
 
@@ -115,7 +78,6 @@ class SettingsEditorDialog(QDialog):
         self.config = self._load_config(config_file)
 
         self.widgets_map = {}
-        self._table_schemas: dict[str, DynamicMapSchema | VehicleDynamicMapSchema] = {}
         self.restart_requested = False
 
         self.setWindowTitle("Settings Editor")
@@ -138,7 +100,7 @@ class SettingsEditorDialog(QDialog):
         if config_path and os.path.exists(config_path):
             with open(config_path, encoding="utf-8") as config_file:
                 return json.load(config_file)
-        return create_default_config(CONFIG_SCHEMA)
+        return CONFIG_SCHEMA.default_config
 
     def _on_tree_item_changed(self, current_item, _previous_item):
         """
@@ -293,10 +255,9 @@ class SettingsEditorDialog(QDialog):
         for option_field in fields(page_schema.options):
             option_name = option_field.name
             option_schema = getattr(page_schema.options, option_name)
-            option_type = option_schema.type
             current_value = self._get_val_from_config(page_name, option_name, option_schema)
-            option_widget = self._create_option_widget(option_type, option_schema, current_value)
-            self.widgets_map[(page_name, option_name)] = (option_type, option_widget)
+            option_widget = self._create_option_widget(option_schema, current_value)
+            self.widgets_map[(page_name, option_name)] = option_widget
 
             option_container = QWidget()
             option_layout = QVBoxLayout(option_container)
@@ -313,7 +274,7 @@ class SettingsEditorDialog(QDialog):
                 description_label.setWordWrap(True)
                 option_layout.addWidget(description_label)
 
-            if option_type != "bool":
+            if option_schema.value_type is not bool:
                 option_widget.setMaximumWidth(300)
 
             option_input_layout = QHBoxLayout()
@@ -328,11 +289,6 @@ class SettingsEditorDialog(QDialog):
         page_scroll_area.setWidget(page_content_widget)
         return page_scroll_area
 
-    def _get_options_for_section(self, section_name):
-        if section_name in ("webserver", "logging"):
-            return self.config.get(section_name, {})
-        return self.config.get("vehicle_types", {}).get(section_name, {}).get("options", {})
-
     def _get_val_from_config(self, section_name, option_name, option_schema: OptionSchema):
         """
         Get the saved value of an option from `self.config`, or fall back to its schema default.
@@ -345,114 +301,82 @@ class SettingsEditorDialog(QDialog):
         Returns:
             Any: Saved value from `self.config`, or the schema default if not present.
         """
-        return self._get_options_for_section(section_name).get(option_name, option_schema.default)
+        options = CONFIG_SCHEMA.get_options_config(self.config, section_name) or {}
+        if option_name in options:
+            return options[option_name]
+        if option_schema.default is not None:
+            return option_schema.default
+        if option_schema.choices:
+            return option_schema.choices[0]
+        return option_schema.value_type()
 
-    def _create_option_widget(self, option_type, option_schema: OptionSchema, initial_value):
+    def _create_option_widget(self, option_schema: OptionSchema, initial_value):
         """
         Create and initialize the input widget for a schema option.
 
         Args:
-            option_type (str): Option type (`"bool"`, `"int"`, `"choice"`, or `"str"`).
             option_schema (OptionSchema): Schema definition for this option.
             initial_value (Any): Initial value to display in the created widget.
 
         Returns:
             QCheckBox | NoScrollSpinBox | QComboBox | QLineEdit: Configured input widget.
         """
-        if option_type == "bool":
-            option_widget = QCheckBox()
-        elif option_type == "int":
-            option_widget = NoScrollSpinBox()
-            option_widget.setRange(option_schema.min, option_schema.max)
-        elif option_type == "choice":
+        if option_schema.choices:
             option_widget = QComboBox()
             option_widget.addItems(list(option_schema.choices))
-        else:  # option_type == "str"
+        elif option_schema.value_type is bool:
+            option_widget = QCheckBox()
+        elif option_schema.value_type is int:
+            option_widget = NoScrollSpinBox()
+            option_widget.setRange(option_schema.min, option_schema.max)
+        elif option_schema.value_type is str:
             option_widget = QLineEdit()
+        else:
+            raise TypeError(f"Unsupported option value type: {option_schema.value_type!r}")
 
-        self._set_widget_value(option_type, option_schema, option_widget, initial_value)
+        self._set_widget_value(option_widget, initial_value)
         return option_widget
 
     @staticmethod
-    def _set_widget_value(option_type, option_schema: OptionSchema, option_widget, target_value):
+    def _set_widget_value(option_widget: QWidget, target_value: Any):
         """
-        Set the value of an option input widget.
+        Set a widget's value using the type enforced by the widget.
 
         Args:
-            option_type (str): Option type (`"bool"`, `"int"`, `"choice"`, or `"str"`).
-            option_schema (OptionSchema): Schema definition for this option.
             option_widget (QWidget): Input widget whose value will be updated.
-            target_value (Any): Value to apply to `option_widget`.
+            target_value (Any): JSON value supplied for the widget.
         """
-        default_int = _parse_int(option_schema.default, 0)
-
-        if option_type == "bool" and isinstance(option_widget, QCheckBox):
-            option_widget.setChecked(_parse_bool(target_value))
-        elif option_type == "int" and isinstance(option_widget, QSpinBox):
-            option_widget.setValue(_parse_int(target_value, fallback=default_int))
-        elif option_type == "choice" and isinstance(option_widget, QComboBox):
-            choices = option_schema.choices
-            str_value = str(target_value) if target_value is not None else ""
-            if str_value in choices:
-                option_widget.setCurrentText(str_value)
-        elif isinstance(option_widget, QLineEdit):  # option_type == "str"
-            option_widget.setText(str(target_value) if target_value is not None else "")
+        if isinstance(option_widget, QCheckBox):
+            option_widget.setChecked(target_value)
+        elif isinstance(option_widget, QSpinBox):
+            option_widget.setValue(target_value)
+        elif isinstance(option_widget, QComboBox):
+            option_widget.setCurrentText(target_value)
+        elif isinstance(option_widget, QLineEdit):
+            option_widget.setText(target_value)
+        else:
+            raise TypeError(f"Unsupported option widget: {type(option_widget).__name__}")
 
     @staticmethod
-    def _get_widget_value(option_type, option_widget):
+    def _get_widget_value(option_widget):
         """
-        Get the current value of an option input widget formatted as a string.
+        Get the current value of an option widget in its native JSON type.
 
         Args:
-            option_type (str): Option type (`"bool"`, `"int"`, `"choice"`, or `"str"`).
             option_widget (QWidget): Input widget to read from.
 
         Returns:
             bool | int | str: JSON-compatible widget value.
         """
-        if option_type == "bool" and isinstance(option_widget, QCheckBox):
+        if isinstance(option_widget, QCheckBox):
             return option_widget.isChecked()
-        if option_type == "int" and isinstance(option_widget, QSpinBox):
+        if isinstance(option_widget, QSpinBox):
             return option_widget.value()
-        if option_type == "choice" and isinstance(option_widget, QComboBox):
+        if isinstance(option_widget, QComboBox):
             return option_widget.currentText()
-        if isinstance(option_widget, QLineEdit):  # option_type == "str"
+        if isinstance(option_widget, QLineEdit):
             return option_widget.text()
-        return ""
-
-    def _find_option_def(self, section_name, option_name) -> OptionSchema:
-        """
-        Look up an option definition in a settings page or vehicle type schema.
-
-        Args:
-            section_name (str): Name of the config section / settings page.
-            option_name (str): Name of the option being searched for.
-
-        Returns:
-            OptionSchema: Schema for the matching option, or an empty default schema.
-        """
-        for section_field in fields(CONFIG_SCHEMA):
-            schema_section_name = section_field.name
-            schema_section_def = getattr(CONFIG_SCHEMA, schema_section_name)
-            if schema_section_name == section_name and isinstance(schema_section_def, SettingsPageSchema):
-                return getattr(schema_section_def.options, option_name, OptionSchema())
-            if isinstance(schema_section_def, VehicleDynamicMapSchema):
-                for vehicle_type_def in schema_section_def.vehicle_types:
-                    if vehicle_type_def.key == section_name:
-                        return getattr(vehicle_type_def.options, option_name, OptionSchema())
-        return OptionSchema()
-
-    def _get_vehicle_map_schema(self, section_name) -> VehicleDynamicMapSchema:
-        section_schema = self._table_schemas[section_name]
-        if not isinstance(section_schema, VehicleDynamicMapSchema):
-            raise TypeError(f"Expected a vehicle map schema for section: {section_name}")
-        return section_schema
-
-    def _get_dynamic_map_schema(self, section_name) -> DynamicMapSchema:
-        section_schema = self._table_schemas[section_name]
-        if not isinstance(section_schema, DynamicMapSchema):
-            raise TypeError(f"Expected a dynamic map schema for section: {section_name}")
-        return section_schema
+        raise TypeError(f"Unsupported option widget: {type(option_widget).__name__}")
 
     # ------------------------------------------------------------------
     # DYNAMIC TABLE SETTINGS PAGES
@@ -606,8 +530,7 @@ class SettingsEditorDialog(QDialog):
         table_state["table_widget"] = vehicle_table
         table_state["refresh_rows"] = refresh_rows
 
-        self._table_schemas[section_name] = section_schema
-        self.widgets_map[section_name] = ("vehicle_dynamic_map", vehicle_table)
+        self.widgets_map[section_name] = vehicle_table
         return page_scroll_area
 
     def _populate_vehicle_dynamic_map_table(self, vehicle_table, section_schema: VehicleDynamicMapSchema):
@@ -762,8 +685,7 @@ class SettingsEditorDialog(QDialog):
         self._hide_vertical_header(map_table)
         table_state["table_widget"] = map_table
 
-        self._table_schemas[section_name] = section_schema
-        self.widgets_map[section_name] = ("dynamic_map", map_table)
+        self.widgets_map[section_name] = map_table
         return page_scroll_area
 
     def _populate_dynamic_map_table(self, map_table, section_name, section_schema: DynamicMapSchema):
@@ -792,13 +714,22 @@ class SettingsEditorDialog(QDialog):
         """
         Write current values from all mapped UI widgets and tables into `self.config`.
         """
-        for widget_key, (config_section_type, target_widget) in self.widgets_map.items():
-            if config_section_type == "vehicle_dynamic_map" and isinstance(target_widget, QTableWidget):
-                section_schema = self._get_vehicle_map_schema(widget_key)
+        for widget_key, target_widget in self.widgets_map.items():
+            if isinstance(widget_key, tuple):
+                section_name, option_name = widget_key
+                options = CONFIG_SCHEMA.get_options_config(self.config, section_name, create=True)
+                if options is None:
+                    raise ValueError(f"No options schema found for section {section_name!r}.")
+                options[option_name] = self._get_widget_value(target_widget)
+                continue
+
+            section_name = widget_key
+            section_schema = CONFIG_SCHEMA.get_section_schema(section_name)
+            if isinstance(section_schema, VehicleDynamicMapSchema) and isinstance(target_widget, QTableWidget):
                 vehicle_types = section_schema.vehicle_types
                 label_to_type_key = {vehicle_type.label: vehicle_type.key for vehicle_type in vehicle_types}
 
-                vehicle_config = self.config.setdefault("vehicle_types", {})
+                vehicle_config = self.config.setdefault(section_name, {})
                 for vehicle_type in vehicle_types:
                     type_key = vehicle_type.key
                     vehicle_config.setdefault(type_key, {"options": {}, "vehicles": {}})["vehicles"] = {}
@@ -818,8 +749,7 @@ class SettingsEditorDialog(QDialog):
                     if type_key:
                         vehicle_config[type_key]["vehicles"][vehicle_number_item.text().strip()] = vehicle_name
 
-            elif config_section_type == "dynamic_map" and isinstance(target_widget, QTableWidget):
-                section_name = widget_key
+            elif isinstance(section_schema, DynamicMapSchema) and isinstance(target_widget, QTableWidget):
                 self.config[section_name] = {}
 
                 for row_idx in range(target_widget.rowCount()):
@@ -828,40 +758,30 @@ class SettingsEditorDialog(QDialog):
                     if key_item and key_item.text().strip():
                         self.config[section_name][key_item.text().strip()] = value_item.text().strip() if value_item else ""
 
-            else:
-                section_name, option_name = widget_key
-                if section_name in ("webserver", "logging"):
-                    options = self.config.setdefault(section_name, {})
-                else:
-                    options = (
-                        self.config.setdefault("vehicle_types", {})
-                        .setdefault(section_name, {"options": {}, "vehicles": {}})
-                        .setdefault("options", {})
-                    )
-                options[option_name] = self._get_widget_value(config_section_type, target_widget)
-
     def _refresh_ui_from_config(self):
         """
         Reload all UI widgets and tables from `self.config` (falling back to schema defaults).
         """
-        for widget_key, (config_section_type, target_widget) in self.widgets_map.items():
-            if config_section_type == "vehicle_dynamic_map" and isinstance(target_widget, QTableWidget):
-                self._populate_vehicle_dynamic_map_table(target_widget, self._get_vehicle_map_schema(widget_key))
-                self._hide_vertical_header(target_widget)
-            elif config_section_type == "dynamic_map" and isinstance(target_widget, QTableWidget):
-                self._populate_dynamic_map_table(target_widget, widget_key, self._get_dynamic_map_schema(widget_key))
-                self._hide_vertical_header(target_widget)
+        for widget_key, target_widget in self.widgets_map.items():
+            if isinstance(widget_key, str):
+                section_schema = CONFIG_SCHEMA.get_section_schema(widget_key)
+                if isinstance(section_schema, VehicleDynamicMapSchema) and isinstance(target_widget, QTableWidget):
+                    self._populate_vehicle_dynamic_map_table(target_widget, section_schema)
+                    self._hide_vertical_header(target_widget)
+                elif isinstance(section_schema, DynamicMapSchema) and isinstance(target_widget, QTableWidget):
+                    self._populate_dynamic_map_table(target_widget, widget_key, section_schema)
+                    self._hide_vertical_header(target_widget)
             else:
                 section_name, option_name = widget_key
-                option_contents = self._find_option_def(section_name, option_name)
+                option_contents = CONFIG_SCHEMA.find_option_schema(section_name, option_name)
                 current_value = self._get_val_from_config(section_name, option_name, option_contents)
-                self._set_widget_value(config_section_type, option_contents, target_widget, current_value)
+                self._set_widget_value(target_widget, current_value)
 
     def _load_defaults_into_ui(self):
         """
         Reset all UI widgets and tables to their schema default values without writing to disk.
         """
-        self.config = create_default_config(CONFIG_SCHEMA)
+        self.config = CONFIG_SCHEMA.default_config
         self._refresh_ui_from_config()
 
     def _save_config_to_path(self, file_path):

@@ -1,12 +1,12 @@
 from dataclasses import dataclass, fields
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 
 @dataclass(frozen=True)
 class OptionSchema:
     """Describes an editable JSON setting and its settings-editor presentation."""
 
-    type: Annotated[Literal["str", "int", "bool", "choice"], "Widget/value type; omitted types behave as text."] = "str"
+    value_type: Annotated[type[str | int | bool], "Python type of the JSON value."] = str
     default: Annotated[str | int | bool | None, "Initial value used when the JSON property is absent."] = None
     label: Annotated[str | None, "Short display name; the option name is used when unset."] = None
     description: Annotated[str, "Subtitle shown beneath the setting label in the editor."] = ""
@@ -26,7 +26,11 @@ class OptionFields(SchemaFields):
 
     @property
     def default_config(self) -> dict[str, Any]:
-        """Return configured option defaults using each option field's name."""
+        """Return configured option defaults using each option field's name.
+
+        Returns:
+            dict[str, Any]: Option names mapped to their non-None default values.
+        """
         defaults = {}
         for option_field in fields(self):
             option_schema = getattr(self, option_field.name)
@@ -44,7 +48,11 @@ class SettingsPageSchema:
 
     @property
     def default_config(self) -> dict[str, Any]:
-        """Return this page's options as a flat JSON object."""
+        """Return this page's options as a flat JSON object.
+
+        Returns:
+            dict[str, Any]: Option names mapped to their default values.
+        """
         return self.options.default_config
 
 
@@ -58,7 +66,11 @@ class DynamicMapSchema:
 
     @property
     def default_config(self) -> dict[str, Any]:
-        """Dynamic maps have no entries until the user configures them."""
+        """Dynamic maps have no entries until the user configures them.
+
+        Returns:
+            dict[str, Any]: An empty map.
+        """
         return {}
 
 
@@ -73,7 +85,11 @@ class VehicleTypeSchema:
 
     @property
     def default_config(self) -> dict[str, Any]:
-        """Return the JSON object for this type, including its options and empty vehicle map."""
+        """Return the JSON object for this type, including its options and empty vehicle map.
+
+        Returns:
+            dict[str, Any]: The default options and an empty vehicles map.
+        """
         return {"options": self.options.default_config, "vehicles": {}}
 
 
@@ -87,7 +103,11 @@ class VehicleDynamicMapSchema:
 
     @property
     def default_config(self) -> dict[str, Any]:
-        """Return the configured vehicle types keyed by their runtime identifiers."""
+        """Return the configured vehicle types keyed by their runtime identifiers.
+
+        Returns:
+            dict[str, Any]: Vehicle type identifiers mapped to their default configurations.
+        """
         return {vehicle_type.key: vehicle_type.default_config for vehicle_type in self.vehicle_types}
 
 
@@ -102,10 +122,77 @@ class SettingsSchema(SchemaFields):
 
     @property
     def default_config(self) -> dict[str, Any]:
-        """Compose the top-level JSON object from each section schema."""
+        """Compose the top-level JSON object from each section schema.
+
+        Returns:
+            dict[str, Any]: Top-level JSON properties mapped to their default configurations.
+        """
         return {section_field.name: getattr(self, section_field.name).default_config for section_field in fields(self)}
 
+    def get_section_schema(self, section_name: str):
+        """Return the top-level section schema with the given JSON property name.
 
-def create_default_config(schema: SettingsSchema) -> dict[str, Any]:
-    """Return a nested JSON-compatible config composed by the schema."""
-    return schema.default_config
+        Args:
+            section_name: Top-level JSON property name.
+
+        Returns:
+            The matching section schema, or None when no section matches.
+        """
+        for section_field in fields(self):
+            if section_field.name == section_name:
+                return getattr(self, section_name)
+        return None
+
+    def find_option_schema(self, section_name: str, option_name: str) -> OptionSchema:
+        """Find an option schema for a settings page or vehicle type.
+
+        Args:
+            section_name: Settings page name or vehicle type identifier.
+            option_name: Name of the option to find.
+
+        Returns:
+            OptionSchema: Matching option schema, or an empty schema if none matches.
+        """
+        section_schema = self.get_section_schema(section_name)
+        if isinstance(section_schema, SettingsPageSchema):
+            return getattr(section_schema.options, option_name, OptionSchema())
+
+        for section_field in fields(self):
+            section_schema = getattr(self, section_field.name)
+            if isinstance(section_schema, VehicleDynamicMapSchema):
+                for vehicle_type in section_schema.vehicle_types:
+                    if vehicle_type.key == section_name:
+                        return getattr(vehicle_type.options, option_name, OptionSchema())
+        return OptionSchema()
+
+    def get_options_config(self, config: dict[str, Any], section_name: str, create: bool = False) -> dict[str, Any] | None:
+        """Return or create the JSON options object for a settings page or vehicle type.
+
+        Args:
+            config: Mutable JSON configuration to read from or update.
+            section_name: Settings page name or vehicle type identifier.
+            create: Whether to create missing objects along the path.
+
+        Returns:
+            dict[str, Any] | None: The options object, or None if the section is unknown.
+        """
+        section_schema = self.get_section_schema(section_name)
+        if isinstance(section_schema, SettingsPageSchema):
+            if create:
+                return config.setdefault(section_name, {})
+            return config.get(section_name, {})
+
+        for section_field in fields(self):
+            vehicle_map_name = section_field.name
+            vehicle_map_schema = getattr(self, vehicle_map_name)
+            if isinstance(vehicle_map_schema, VehicleDynamicMapSchema):
+                for vehicle_type in vehicle_map_schema.vehicle_types:
+                    if vehicle_type.key == section_name:
+                        if create:
+                            return (
+                                config.setdefault(vehicle_map_name, {})
+                                .setdefault(section_name, {"options": {}, "vehicles": {}})
+                                .setdefault("options", {})
+                            )
+                        return config.get(vehicle_map_name, {}).get(section_name, {}).get("options", {})
+        return None

@@ -14,8 +14,8 @@ from PyQt6.QtWidgets import QApplication
 from devices import VEHICLE_TYPES_SCHEMA
 from server.go2rtc import VIDEO_STREAMS_SCHEMA, Go2RTC
 from server.manager import PlayManager
+from server.settings import OptionFields, OptionSchema, SettingsPageSchema, SettingsSchema
 from server.web import WEB_SERVER_SCHEMA, init_webserver
-from server.settings import OptionFields, OptionSchema, SettingsPageSchema, SettingsSchema, create_default_config
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,6 @@ class LoggingSettings(OptionFields):
 
     main: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="choice",
             choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
             default="WARNING",
             label="Main Logging Level",
@@ -33,7 +32,6 @@ class LoggingSettings(OptionFields):
     )
     aiohttp: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="choice",
             choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
             default="ERROR",
             label="AIOHTTP Logging Level",
@@ -42,7 +40,6 @@ class LoggingSettings(OptionFields):
     )
     go2rtc: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="choice",
             choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
             default="ERROR",
             label="go2rtc Logging Level",
@@ -51,7 +48,7 @@ class LoggingSettings(OptionFields):
     )
     file: OptionSchema = field(
         default_factory=lambda: OptionSchema(
-            type="bool",
+            value_type=bool,
             default=False,
             label="Enable Log File",
             description="The server will save all logs to a file when selected.",
@@ -96,7 +93,7 @@ if __name__ == "__main__":
         with open(config_file, encoding="utf-8") as config_input:
             config = json.load(config_input)
     else:
-        config = create_default_config(CONFIG_SCHEMA)
+        config = CONFIG_SCHEMA.default_config
         with open(config_file, "w", encoding="utf-8") as config_output:
             json.dump(config, config_output, indent=4)
             config_output.write("\n")
