@@ -16,6 +16,7 @@ VIDEO_STREAMS_SCHEMA = DynamicMapSchema(
     description="Available go2rtc stream names and URLs.",
 )
 
+
 class Go2RTC:
     """
     Manages the go2rtc streamer as a subprocess

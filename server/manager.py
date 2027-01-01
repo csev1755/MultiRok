@@ -172,11 +172,7 @@ class PlayManager:
         Args:
             player (Player): The player whose selection may expire.
         """
-        if (
-            player.active
-            and player.selected_vehicle
-            and time.time() - player.last_activity > self.config["webserver"]["player_timeout"]
-        ):
+        if player.active and player.selected_vehicle and time.time() - player.last_activity > self.config["webserver"]["player_timeout"]:
             old_vehicle = player.selected_vehicle
             player.selected_vehicle = None
             player.buttons.clear()
