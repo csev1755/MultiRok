@@ -742,8 +742,6 @@ class SettingsEditorDialog(QDialog):
                         continue
 
                     vehicle_name = vehicle_name_item.text().strip()
-                    if not vehicle_name:
-                        continue
 
                     type_key = label_to_type_key.get(type_combo_box.currentText()) if isinstance(type_combo_box, QComboBox) else None
                     if type_key:
