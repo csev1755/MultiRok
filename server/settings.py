@@ -1,18 +1,31 @@
 from dataclasses import dataclass, fields
-from typing import Annotated, Any
+from typing import Any
 
 
 @dataclass(frozen=True)
 class OptionSchema:
     """Describes an editable JSON setting and its settings-editor presentation."""
 
-    value_type: Annotated[type[str | int | bool], "Python type of the JSON value."] = str
-    default: Annotated[str | int | bool | None, "Initial value used when the JSON property is absent."] = None
-    label: Annotated[str | None, "Short display name; the option name is used when unset."] = None
-    description: Annotated[str, "Subtitle shown beneath the setting label in the editor."] = ""
-    min: Annotated[int, "Inclusive lower bound for integer input; defaults to 0."] = 0
-    max: Annotated[int, "Inclusive upper bound for integer input; defaults to 99999."] = 99999
-    choices: Annotated[tuple[str, ...], "Allowed values shown for a choice input."] = ()
+    value_type: type[str | int | bool] = str
+    """Python type of the JSON value."""
+
+    default: str | int | bool | None = None
+    """Initial value used when the JSON property is absent."""
+
+    label: str | None = None
+    """Short display name; the option name is used when unset."""
+
+    description: str = ""
+    """Subtitle shown beneath the setting label in the editor."""
+
+    min: int = 0
+    """Inclusive lower bound for integer input; defaults to 0."""
+
+    max: int = 99999
+    """Inclusive upper bound for integer input; defaults to 99999."""
+
+    choices: tuple[str, ...] = ()
+    """Allowed values shown for a choice input."""
 
 
 @dataclass(frozen=True)
@@ -43,8 +56,11 @@ class OptionFields(SchemaFields):
 class SettingsPageSchema:
     """A standard JSON object containing named option schemas."""
 
-    label: Annotated[str, "Name shown in the settings navigation tree."]
-    options: Annotated[OptionFields, "Named option schemas; field names are the JSON property names."]
+    label: str
+    """Name shown in the settings navigation tree."""
+
+    options: OptionFields
+    """Named option schemas; field names are the JSON property names."""
 
     @property
     def default_config(self) -> dict[str, Any]:
@@ -60,9 +76,14 @@ class SettingsPageSchema:
 class DynamicMapSchema:
     """A settings page for a dynamic JSON object of keys and values."""
 
-    label: Annotated[str, "Name shown in the settings navigation tree and page heading."]
-    description: Annotated[str, "Help text displayed above the key/value table."]
-    key_range: Annotated[tuple[int, int] | None, "Inclusive allowed key range; None permits arbitrary keys."] = None
+    label: str
+    """Name shown in the settings navigation tree and page heading."""
+
+    description: str
+    """Help text displayed above the key/value table."""
+
+    key_range: tuple[int, int] | None = None
+    """Inclusive allowed key range; None permits arbitrary keys."""
 
     @property
     def default_config(self) -> dict[str, Any]:
@@ -78,10 +99,17 @@ class DynamicMapSchema:
 class VehicleTypeSchema:
     """Settings for one vehicle implementation and its supported vehicle IDs."""
 
-    key: Annotated[str, "Vehicle type identifier used in the JSON object and runtime registry."]
-    label: Annotated[str, "Name shown in the vehicle type selector and settings navigation."]
-    max_key: Annotated[int | None, "Highest supported vehicle ID; None means there is no limit."]
-    options: Annotated[OptionFields, "Device-specific JSON option schemas."]
+    key: str
+    """Vehicle type identifier used in the JSON object and runtime registry."""
+
+    label: str
+    """Name shown in the vehicle type selector and settings navigation."""
+
+    max_key: int | None
+    """Highest supported vehicle ID; None means there is no limit."""
+
+    options: OptionFields
+    """Device-specific JSON option schemas."""
 
     @property
     def default_config(self) -> dict[str, Any]:
@@ -97,9 +125,14 @@ class VehicleTypeSchema:
 class VehicleDynamicMapSchema:
     """A settings page for numbered vehicles configured under each device type."""
 
-    label: Annotated[str, "Name shown in the settings navigation tree and page heading."]
-    description: Annotated[str, "Help text displayed above the vehicle table."]
-    vehicle_types: Annotated[tuple[VehicleTypeSchema, ...], "Ordered vehicle types available for selection."]
+    label: str
+    """Name shown in the settings navigation tree and page heading."""
+
+    description: str
+    """Help text displayed above the vehicle table."""
+
+    vehicle_types: tuple[VehicleTypeSchema, ...]
+    """Ordered vehicle types available for selection."""
 
     @property
     def default_config(self) -> dict[str, Any]:
@@ -115,10 +148,17 @@ class VehicleDynamicMapSchema:
 class SettingsSchema(SchemaFields):
     """Complete settings-editor schema, grouped by top-level JSON property."""
 
-    webserver: Annotated[SettingsPageSchema, "Schema for the webserver JSON object."]
-    logging: Annotated[SettingsPageSchema, "Schema for the logging JSON object."]
-    video_streams: Annotated[DynamicMapSchema, "Schema for the video_streams JSON object."]
-    vehicle_types: Annotated[VehicleDynamicMapSchema, "Schema for device-specific vehicle types."]
+    webserver: SettingsPageSchema
+    """Schema for the webserver JSON object."""
+
+    logging: SettingsPageSchema
+    """Schema for the logging JSON object."""
+
+    video_streams: DynamicMapSchema
+    """Schema for the video_streams JSON object."""
+
+    vehicle_types: VehicleDynamicMapSchema
+    """Schema for device-specific vehicle types."""
 
     @property
     def default_config(self) -> dict[str, Any]:
